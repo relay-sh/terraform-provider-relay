@@ -218,7 +218,7 @@ func (r *valkeyClusterResource) Schema(ctx context.Context, _ resource.SchemaReq
 			"ready_nodes": schema.Int64Attribute{Computed: true, MarkdownDescription: "Nodes ready."},
 			"total_nodes": schema.Int64Attribute{Computed: true, MarkdownDescription: "Nodes expected."},
 			"regions":     regionsAttribute(),
-			"created_at":  schema.StringAttribute{Computed: true, MarkdownDescription: "Creation time, RFC 3339."},
+			"created_at":  schema.StringAttribute{Computed: true, PlanModifiers: keepString, MarkdownDescription: "Creation time, RFC 3339."},
 			"updated_at":  schema.StringAttribute{Computed: true, MarkdownDescription: "Last change time, RFC 3339."},
 		},
 		Blocks: map[string]schema.Block{
@@ -341,8 +341,16 @@ func (r *valkeyClusterResource) ModifyPlan(ctx context.Context, req resource.Mod
 		resp.Diagnostics.Append(resp.Plan.Set(ctx, &prior)...)
 		return
 	}
+	if len(valkeyUpdateMask(plan, prior)) == 0 && len(resp.RequiresReplace) == 0 {
+		plan.keepEndpoints(prior)
+	}
 	releaseCurrentTiers(plan.Nodes)
 	resp.Diagnostics.Append(resp.Plan.Set(ctx, &plan)...)
+}
+
+func (m *valkeyClusterModel) keepEndpoints(from valkeyClusterModel) {
+	m.EndpointHost, m.EndpointPort = from.EndpointHost, from.EndpointPort
+	m.PublicEndpoints, m.PrivateEndpoints = from.PublicEndpoints, from.PrivateEndpoints
 }
 
 func sameSettings(a, b valkeyClusterModel) bool {
@@ -543,7 +551,8 @@ func (r *valkeyClusterResource) Update(ctx context.Context, req resource.UpdateR
 	if _, ok := setClusterManagedBy(scoped, r.client, plan.ID.ValueString(), plan.ManagedBy, prior.ManagedBy, &resp.Diagnostics); !ok {
 		return
 	}
-	if paths := valkeyUpdateMask(plan, prior); len(paths) > 0 {
+	paths := valkeyUpdateMask(plan, prior)
+	if len(paths) > 0 {
 		spec := valkeySpecToProto(plan)
 		if !carryStoredPlacements(scoped, r.client, plan.ID.ValueString(), spec, paths, &resp.Diagnostics) {
 			return
@@ -571,6 +580,9 @@ func (r *valkeyClusterResource) Update(ctx context.Context, req resource.UpdateR
 	}
 	state := valkeyClusterFromProto(db, plan)
 	state.Storage = keepPlannedStorage(state.Storage, plan.Storage)
+	if len(paths) == 0 {
+		state.keepEndpoints(plan)
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 

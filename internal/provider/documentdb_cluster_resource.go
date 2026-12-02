@@ -185,7 +185,7 @@ func (r *documentDBClusterResource) Schema(ctx context.Context, _ resource.Schem
 			},
 			"ready_nodes": schema.Int64Attribute{Computed: true, MarkdownDescription: "Nodes ready."},
 			"total_nodes": schema.Int64Attribute{Computed: true, MarkdownDescription: "Nodes expected."},
-			"created_at":  schema.StringAttribute{Computed: true, MarkdownDescription: "Creation time, RFC 3339."},
+			"created_at":  schema.StringAttribute{Computed: true, PlanModifiers: keepString, MarkdownDescription: "Creation time, RFC 3339."},
 			"updated_at":  schema.StringAttribute{Computed: true, MarkdownDescription: "Last change time, RFC 3339."},
 		},
 		Blocks: map[string]schema.Block{
@@ -232,13 +232,21 @@ func (r *documentDBClusterResource) ModifyPlan(ctx context.Context, req resource
 		plan.Nodes[name] = planned
 		changed = true
 	}
-	if !changed {
+	kept := len(documentDBUpdateMask(plan, prior)) == 0 && len(resp.RequiresReplace) == 0
+	if kept {
+		plan.keepEndpoints(prior)
+	}
+	if !changed && !kept {
 		return
 	}
 	resp.Diagnostics.Append(resp.Plan.Set(ctx, &plan)...)
-	if satisfies(resp.Plan.Raw, req.State.Raw) {
+	if changed && satisfies(resp.Plan.Raw, req.State.Raw) {
 		resp.Diagnostics.Append(resp.Plan.Set(ctx, &prior)...)
 	}
+}
+
+func (m *documentDBClusterModel) keepEndpoints(from documentDBClusterModel) {
+	m.EndpointHost, m.EndpointPort, m.PublicEndpoints = from.EndpointHost, from.EndpointPort, from.PublicEndpoints
 }
 
 func (r *documentDBClusterResource) planRestore(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
@@ -398,7 +406,8 @@ func (r *documentDBClusterResource) Update(ctx context.Context, req resource.Upd
 	if _, ok := setClusterManagedBy(scoped, r.client, plan.ID.ValueString(), plan.ManagedBy, prior.ManagedBy, &resp.Diagnostics); !ok {
 		return
 	}
-	if paths := documentDBUpdateMask(plan, prior); len(paths) > 0 {
+	paths := documentDBUpdateMask(plan, prior)
+	if len(paths) > 0 {
 		if _, err := r.client.API.UpdateDatabase(scoped, &serverv1.UpdateDatabaseRequest{
 			Id:         plan.ID.ValueString(),
 			Spec:       documentDBSpecToProto(plan),
@@ -420,6 +429,9 @@ func (r *documentDBClusterResource) Update(ctx context.Context, req resource.Upd
 		return
 	}
 	state := documentDBClusterFromProto(db, plan)
+	if len(paths) == 0 {
+		state.keepEndpoints(plan)
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
