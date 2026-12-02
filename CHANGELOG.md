@@ -9,6 +9,7 @@ FEATURES:
 
 BUG FIXES:
 
+* resource/relay_postgresql_cluster, resource/relay_valkey_cluster, resource/relay_documentdb_cluster: an update that changes only `managed_by`, `deletion_protection`, `default_connections`, `keep_backups_on_destroy` or `timeouts` plans `endpoint_host`, `endpoint_port`, `public_endpoints` and, where the resource has them, `private_endpoints` and `shared_host` at their current values instead of unknown, so resources built from them no longer plan a replacement. `created_at` no longer plans as unknown on any update. This is the update that tags clusters created before 0.1.4 with `managed_by` ([#139](https://github.com/relay-sh/terraform-provider-relay/pull/139))
 * resource/relay_postgresql_cluster, resource/relay_valkey_cluster: an update that changes `distribution` keeps the `members` and `priority` the platform stores for the regions that remain, instead of clearing them ([#135](https://github.com/relay-sh/terraform-provider-relay/pull/135))
 * resource/relay_valkey_cluster: `distribution.mode = "stretched"` is refused with an explanation instead of a bare "value must be one of" ([#135](https://github.com/relay-sh/terraform-provider-relay/pull/135))
 

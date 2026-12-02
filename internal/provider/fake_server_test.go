@@ -116,6 +116,8 @@ type fakeServer struct {
 	autoExport        *serverv1.BackupAutoExport
 	lastAutoExport    *serverv1.UpsertBackupAutoExportRequest
 
+	onMark func(*serverv1.Database)
+
 	checkStatus     *serverv1.MigrationSourceCheckStatus
 	checkPendingFor int
 	checkPolls      map[string]int
@@ -975,6 +977,9 @@ func (f *fakeServer) UpdateDatabase(ctx context.Context, req *serverv1.UpdateDat
 	if req.GetSpec() == nil && req.GetUpdateMask() == nil && req.ManagedBy != nil {
 		f.lastDBMark = req
 		db.ManagedBy = req.GetManagedBy()
+		if f.onMark != nil {
+			f.onMark(db)
+		}
 		return &serverv1.UpdateDatabaseResponse{Database: db}, nil
 	}
 	f.lastDBUpdate = req

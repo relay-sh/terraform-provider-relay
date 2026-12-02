@@ -224,7 +224,7 @@ func (r *postgresqlClusterResource) Schema(ctx context.Context, _ resource.Schem
 			"ready_nodes": schema.Int64Attribute{Computed: true, MarkdownDescription: "Nodes ready."},
 			"total_nodes": schema.Int64Attribute{Computed: true, MarkdownDescription: "Nodes expected."},
 			"regions":     regionsAttribute(),
-			"created_at":  schema.StringAttribute{Computed: true, MarkdownDescription: "Creation time, RFC 3339."},
+			"created_at":  schema.StringAttribute{Computed: true, PlanModifiers: keepString, MarkdownDescription: "Creation time, RFC 3339."},
 			"updated_at":  schema.StringAttribute{Computed: true, MarkdownDescription: "Last change time, RFC 3339."},
 		},
 		Blocks: map[string]schema.Block{
@@ -360,9 +360,18 @@ func (r *postgresqlClusterResource) ModifyPlan(ctx context.Context, req resource
 		resp.Diagnostics.Append(resp.Plan.Set(ctx, &prior)...)
 		return
 	}
-	if releaseCurrentTiers(plan.Nodes) {
+	kept := len(clusterUpdateMask(plan, prior)) == 0 && len(resp.RequiresReplace) == 0
+	if kept {
+		plan.keepEndpoints(prior)
+	}
+	if releaseCurrentTiers(plan.Nodes) || kept {
 		resp.Diagnostics.Append(resp.Plan.Set(ctx, &plan)...)
 	}
+}
+
+func (m *postgresqlClusterModel) keepEndpoints(from postgresqlClusterModel) {
+	m.EndpointHost, m.EndpointPort, m.SharedHost = from.EndpointHost, from.EndpointPort, from.SharedHost
+	m.PublicEndpoints, m.PrivateEndpoints = from.PublicEndpoints, from.PrivateEndpoints
 }
 
 func (r *postgresqlClusterResource) planRestore(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
@@ -552,7 +561,8 @@ func (r *postgresqlClusterResource) Update(ctx context.Context, req resource.Upd
 	if _, ok := setClusterManagedBy(scoped, r.client, plan.ID.ValueString(), plan.ManagedBy, prior.ManagedBy, &resp.Diagnostics); !ok {
 		return
 	}
-	if paths := clusterUpdateMask(plan, prior); len(paths) > 0 {
+	paths := clusterUpdateMask(plan, prior)
+	if len(paths) > 0 {
 		spec := clusterSpecToProto(plan)
 		if !carryStoredPlacements(scoped, r.client, plan.ID.ValueString(), spec, paths, &resp.Diagnostics) {
 			return
@@ -579,6 +589,9 @@ func (r *postgresqlClusterResource) Update(ctx context.Context, req resource.Upd
 		return
 	}
 	state := clusterFromProto(db, plan)
+	if len(paths) == 0 {
+		state.keepEndpoints(plan)
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
