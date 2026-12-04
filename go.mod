@@ -1,6 +1,6 @@
 module github.com/relay-sh/terraform-provider-relay
 
-go 1.25.8
+go 1.26.11
 
 require (
 	github.com/hashicorp/hc-install v0.9.4
