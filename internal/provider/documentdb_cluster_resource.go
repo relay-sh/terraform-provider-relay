@@ -65,6 +65,7 @@ type documentDBClusterModel struct {
 	BackupsEnabled       types.Bool                          `tfsdk:"backups_enabled"`
 	KeepBackupsOnDestroy types.Bool                          `tfsdk:"keep_backups_on_destroy"`
 	DeletionProtection   types.Bool                          `tfsdk:"deletion_protection"`
+	MaintenanceWindow    types.Object                        `tfsdk:"maintenance_window"`
 	ManagedBy            types.String                        `tfsdk:"managed_by"`
 	Restore              types.Object                        `tfsdk:"restore"`
 	DefaultConnections   types.Object                        `tfsdk:"default_connections"`
@@ -170,6 +171,7 @@ func (r *documentDBClusterResource) Schema(ctx context.Context, _ resource.Schem
 				MarkdownDescription: "Keep the cluster's backups when it is destroyed.",
 			},
 			"deletion_protection": deletionProtectionAttribute("cluster"),
+			"maintenance_window":  maintenanceWindowAttribute(),
 			"managed_by":          clusterManagedByAttribute(),
 			"restore": restoreAttribute("`version`, when set, must match the source's, and `nodes` must keep the label of the source's node group.",
 				"Recover up to this instant, RFC 3339, for example `2026-10-31T12:00:00Z`, by replaying the source's archived WAL; "+
@@ -339,7 +341,7 @@ func (r *documentDBClusterResource) convergeRestore(ctx context.Context, config 
 			"The source's version differs from the configuration and cannot change here. Set version to the value in state, then apply again.")
 		return nil
 	}
-	paths := driftedRoots(config, resp.State, []string{"nodes", "storage", "backups_enabled"})
+	paths := driftedRoots(config, resp.State, []string{"nodes", "storage", "backups_enabled", maintenanceWindowRoot})
 	if len(paths) == 0 {
 		return db
 	}
@@ -462,10 +464,11 @@ func (r *documentDBClusterResource) ImportState(ctx context.Context, req resourc
 
 func documentDBSpecToProto(m documentDBClusterModel) *serverv1.DatabaseSpec {
 	spec := &serverv1.DatabaseSpec{
-		Engine:         engineDocumentDB,
-		Version:        m.Version.ValueString(),
-		Storage:        documentDBStorageToProto(m.Storage),
-		BackupsEnabled: m.BackupsEnabled.ValueBool(),
+		Engine:            engineDocumentDB,
+		Version:           m.Version.ValueString(),
+		Storage:           documentDBStorageToProto(m.Storage),
+		BackupsEnabled:    m.BackupsEnabled.ValueBool(),
+		MaintenanceWindow: maintenanceWindowToProto(m.MaintenanceWindow),
 	}
 	for name, n := range m.Nodes {
 		spec.PrimaryNodeGroup = name
@@ -492,6 +495,9 @@ func documentDBUpdateMask(plan, prior documentDBClusterModel) []string {
 	}
 	if !plan.BackupsEnabled.Equal(prior.BackupsEnabled) {
 		paths = append(paths, "backups_enabled")
+	}
+	if !plan.MaintenanceWindow.Equal(prior.MaintenanceWindow) {
+		paths = append(paths, maintenanceWindowRoot)
 	}
 	return paths
 }
@@ -539,6 +545,7 @@ func documentDBClusterFromProto(db *serverv1.Database, prior documentDBClusterMo
 		BackupsEnabled:       types.BoolValue(spec.GetBackupsEnabled()),
 		KeepBackupsOnDestroy: prior.KeepBackupsOnDestroy,
 		DeletionProtection:   types.BoolValue(db.GetDeletionProtection()),
+		MaintenanceWindow:    maintenanceWindowFromProto(spec.GetMaintenanceWindow()),
 		ManagedBy:            types.StringValue(db.GetManagedBy()),
 		Restore:              prior.Restore,
 		DefaultConnections:   documentDBDefaultConnections.fromProto(db.GetDefaultConnections(), prior.DefaultConnections),

@@ -1067,6 +1067,8 @@ func (f *fakeServer) UpdateDatabase(ctx context.Context, req *serverv1.UpdateDat
 			merged.BackupsEnabled = in.GetBackupsEnabled()
 		case "replication":
 			merged.Replication = in.GetReplication()
+		case "maintenance_window":
+			merged.MaintenanceWindow = in.GetMaintenanceWindow()
 		case "postgresql":
 			merged.Postgresql = in.GetPostgresql()
 		case "valkey":

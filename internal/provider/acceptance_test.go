@@ -246,6 +246,56 @@ data "relay_postgresql_cluster" "this" {
 	})
 }
 
+func TestAccPostgreSQLClusterMaintenanceWindow(t *testing.T) {
+	if os.Getenv("TF_ACC") == "" || os.Getenv("RELAY_ACC_DATABASES") == "" || os.Getenv("RELAY_ACC_MAINTENANCE_WINDOW") == "" {
+		t.Skip("set TF_ACC=1, RELAY_ACC_DATABASES=1 and RELAY_ACC_MAINTENANCE_WINDOW=1, with the maintenance_window flag on for the organization")
+	}
+	name := acceptanceName(t)
+	config := func(window string) string {
+		return fmt.Sprintf(`
+resource "relay_workspace" "this" {
+  name = %[1]q
+}
+
+resource "relay_postgresql_cluster" "this" {
+  workspace_id = relay_workspace.this.id
+  name         = "pg"
+%[4]s
+  nodes = {
+    writers = {
+      role      = "electable"
+      cloud     = %[2]q
+      region    = %[3]q
+      tier      = "R5"
+      resources = {}
+    }
+  }
+}
+`, name, envOr("RELAY_ACC_CLOUD", "aws"), envOr("RELAY_ACC_REGION", "us-east-1"), window)
+	}
+	const addr = "relay_postgresql_cluster.this"
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: acceptanceFactories(t),
+		Steps: []resource.TestStep{
+			{
+				Config: config("  maintenance_window = { day_of_week = \"sunday\", start_hour = 3 }\n"),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(addr, "maintenance_window.day_of_week", "sunday"),
+					resource.TestCheckResourceAttr(addr, "maintenance_window.duration_minutes", "60"),
+				),
+			},
+			{
+				Config: config("  maintenance_window = { day_of_week = \"wednesday\", start_hour = 22, start_minute = 30, duration_minutes = 120 }\n"),
+				Check:  resource.TestCheckResourceAttr(addr, "maintenance_window.day_of_week", "wednesday"),
+			},
+			{
+				Config: config(""),
+				Check:  resource.TestCheckNoResourceAttr(addr, "maintenance_window.day_of_week"),
+			},
+		},
+	})
+}
+
 func TestAccValkeyClusterAndUser(t *testing.T) {
 	if os.Getenv("TF_ACC") == "" || os.Getenv("RELAY_ACC_DATABASES") == "" {
 		t.Skip("set TF_ACC=1 and RELAY_ACC_DATABASES=1 to provision real clusters")

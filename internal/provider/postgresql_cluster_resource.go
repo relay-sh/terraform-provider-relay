@@ -51,6 +51,7 @@ type postgresqlClusterModel struct {
 	Replication          types.Object              `tfsdk:"replication"`
 	KeepBackupsOnDestroy types.Bool                `tfsdk:"keep_backups_on_destroy"`
 	DeletionProtection   types.Bool                `tfsdk:"deletion_protection"`
+	MaintenanceWindow    types.Object              `tfsdk:"maintenance_window"`
 	ManagedBy            types.String              `tfsdk:"managed_by"`
 	Restore              types.Object              `tfsdk:"restore"`
 	DefaultConnections   types.Object              `tfsdk:"default_connections"`
@@ -140,7 +141,7 @@ func (r *postgresqlClusterResource) Schema(ctx context.Context, _ resource.Schem
 						MarkdownDescription: "Region the group runs in, for example `us-east-1`. Changing it moves the group to that region.",
 					},
 					"tier": schema.StringAttribute{
-						Required:            true,
+						Required: true,
 						MarkdownDescription: "Machine catalog name, for example `R20`. CPU and memory are derived from it; an unknown name is rejected. Changing it restarts the group's pods. " +
 							"With `autoscaling` enabled the platform moves the group away from it without changing this value, reported in `current_tier`.",
 					},
@@ -197,6 +198,7 @@ func (r *postgresqlClusterResource) Schema(ctx context.Context, _ resource.Schem
 				MarkdownDescription: "Keep the cluster's backups when it is destroyed.",
 			},
 			"deletion_protection": deletionProtectionAttribute("cluster"),
+			"maintenance_window":  maintenanceWindowAttribute(),
 			"managed_by":          clusterManagedByAttribute(),
 			"restore": restoreAttribute("`version`, when set, must match the source's, and `nodes` must keep the label of the source's primary group.",
 				"Recover up to this instant, RFC 3339, for example `2026-10-31T12:00:00Z`, by replaying the source's archived WAL; "+
@@ -491,8 +493,8 @@ func (r *postgresqlClusterResource) convergeRestore(ctx context.Context, config 
 		return nil
 	}
 	var paths []string
-	for _, root := range driftedRoots(config, resp.State, []string{"nodes", "storage", "replication", "parameters"}) {
-		paths = append(paths, map[string]string{"nodes": "nodes", "storage": "storage", "replication": "replication", "parameters": "postgresql"}[root])
+	for _, root := range driftedRoots(config, resp.State, []string{"nodes", "storage", "replication", "parameters", maintenanceWindowRoot}) {
+		paths = append(paths, map[string]string{"nodes": "nodes", "storage": "storage", "replication": "replication", "parameters": "postgresql", maintenanceWindowRoot: maintenanceWindowRoot}[root])
 	}
 	if len(paths) == 0 {
 		return db
@@ -628,9 +630,10 @@ func clusterSpecToProto(m postgresqlClusterModel) *serverv1.DatabaseSpec {
 		Storage:          storageToProto(m.Storage),
 		PrimaryNodeGroup: primaryNodeGroup(m.Nodes, m.PrimaryNodeGroup),
 		// Turning backups off is accepted and then ignored, so on is the only value that reads back unchanged.
-		BackupsEnabled: true,
-		Replication:    replicationToProto(m.Replication),
-		Distribution:   distributionToProto(m.Distribution),
+		BackupsEnabled:    true,
+		Replication:       replicationToProto(m.Replication),
+		Distribution:      distributionToProto(m.Distribution),
+		MaintenanceWindow: maintenanceWindowToProto(m.MaintenanceWindow),
 	}
 	if !m.Parameters.IsNull() && !m.Parameters.IsUnknown() {
 		spec.Postgresql = &serverv1.PostgreSQLConfig{Parameters: stringMapToGo(m.Parameters)}
@@ -650,6 +653,7 @@ func clusterUpdateMask(plan, prior postgresqlClusterModel) []string {
 	add(!plan.Replication.Equal(prior.Replication), "replication")
 	add(!plan.Parameters.Equal(prior.Parameters), "postgresql")
 	add(!plan.Distribution.Equal(prior.Distribution), "distribution")
+	add(!plan.MaintenanceWindow.Equal(prior.MaintenanceWindow), maintenanceWindowRoot)
 	return paths
 }
 
@@ -668,6 +672,7 @@ func clusterFromProto(db *serverv1.Database, prior postgresqlClusterModel) postg
 		Replication:          replicationFromProto(spec.GetReplication()),
 		KeepBackupsOnDestroy: prior.KeepBackupsOnDestroy,
 		DeletionProtection:   types.BoolValue(db.GetDeletionProtection()),
+		MaintenanceWindow:    maintenanceWindowFromProto(spec.GetMaintenanceWindow()),
 		ManagedBy:            types.StringValue(db.GetManagedBy()),
 		Restore:              prior.Restore,
 		DefaultConnections:   defaultConnectionsFromProto(db.GetDefaultConnections(), prior.DefaultConnections),
