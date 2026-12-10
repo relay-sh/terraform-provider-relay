@@ -282,7 +282,7 @@ Required:
 
 Optional:
 
-- `duration_minutes` (Number) How long the window stays open, 30-1440 minutes. A restart that started inside it finishes after it closes.
+- `duration_minutes` (Number) How long the window stays open, 30-480 minutes. A restart that started inside it finishes after it closes.
 - `start_minute` (Number) Minute the window opens, 0-59.
 
 

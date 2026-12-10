@@ -53,8 +53,8 @@ func maintenanceWindowAttribute() schema.SingleNestedAttribute {
 			},
 			"duration_minutes": schema.Int64Attribute{
 				Optional: true, Computed: true, Default: int64default.StaticInt64(60),
-				Validators:          []validator.Int64{int64validator.Between(30, 1440)},
-				MarkdownDescription: "How long the window stays open, 30-1440 minutes. A restart that started inside it finishes after it closes.",
+				Validators:          []validator.Int64{int64validator.Between(30, 480)},
+				MarkdownDescription: "How long the window stays open, 30-480 minutes. A restart that started inside it finishes after it closes.",
 			},
 		},
 	}

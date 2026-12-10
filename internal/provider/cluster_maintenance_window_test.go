@@ -158,7 +158,8 @@ func TestClusterMaintenanceWindow_Validation(t *testing.T) {
 		"unknown day":    {windowBlock("sun", 3, ""), "day_of_week value must be one of"},
 		"hour":           {windowBlock("sunday", 24, ""), "start_hour value must be between 0 and 23"},
 		"minute":         {windowBlock("sunday", 3, "    start_minute = 60\n"), "start_minute value must be between 0 and 59"},
-		"short duration": {windowBlock("sunday", 3, "    duration_minutes = 10\n"), "duration_minutes value must be between 30 and\\s+1440"},
+		"short duration": {windowBlock("sunday", 3, "    duration_minutes = 10\n"), "duration_minutes value must be between 30 and\\s+480"},
+		"long duration":  {windowBlock("sunday", 3, "    duration_minutes = 481\n"), "duration_minutes value must be between 30 and\\s+480"},
 		"missing hour":   {"  maintenance_window = { day_of_week = \"sunday\" }\n", "Inappropriate value for attribute \"maintenance_window\""},
 	} {
 		t.Run(name, func(t *testing.T) {
