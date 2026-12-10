@@ -97,3 +97,7 @@ func maintenanceWindowFromProto(w *serverv1.MaintenanceWindow) types.Object {
 		"duration_minutes": types.Int64Value(int64(w.GetDurationMinutes())),
 	})
 }
+
+func keepsEndpoints(paths []string) bool {
+	return !slices.ContainsFunc(paths, func(p string) bool { return p != maintenanceWindowRoot })
+}

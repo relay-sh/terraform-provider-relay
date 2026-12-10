@@ -234,7 +234,7 @@ func (r *documentDBClusterResource) ModifyPlan(ctx context.Context, req resource
 		plan.Nodes[name] = planned
 		changed = true
 	}
-	kept := len(documentDBUpdateMask(plan, prior)) == 0 && len(resp.RequiresReplace) == 0
+	kept := keepsEndpoints(documentDBUpdateMask(plan, prior)) && len(resp.RequiresReplace) == 0
 	if kept {
 		plan.keepEndpoints(prior)
 	}
@@ -431,7 +431,7 @@ func (r *documentDBClusterResource) Update(ctx context.Context, req resource.Upd
 		return
 	}
 	state := documentDBClusterFromProto(db, plan)
-	if len(paths) == 0 {
+	if keepsEndpoints(paths) {
 		state.keepEndpoints(plan)
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)

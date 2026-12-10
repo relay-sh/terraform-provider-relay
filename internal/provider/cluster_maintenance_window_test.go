@@ -6,9 +6,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/knownvalue"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -183,5 +187,56 @@ func TestPostgreSQLClusterResource_RestoreAppliesTheMaintenanceWindow(t *testing
 				sentWindow(updatedWindow, f, &serverv1.MaintenanceWindow{DayOfWeek: 1, StartHour: 4, DurationMinutes: 60}),
 			),
 		}},
+	})
+}
+
+func TestClusterEndpointsKnownOnMaintenanceWindowUpdate(t *testing.T) {
+	for engine, c := range endpointClusters {
+		t.Run(engine, func(t *testing.T) {
+			f := startFakeServer(t)
+			host := c.name + ".public"
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: factories(relay.Dial),
+				Steps: []resource.TestStep{
+					{Config: c.config(f, 1, "")},
+					{
+						PreConfig: func() { publishStatus(f, time.Date(2026, 10, 29, 1, 34, 54, 0, time.UTC)) },
+						Config:    c.config(f, 1, windowBlock("sunday", 3, "")),
+						ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
+							plancheck.ExpectResourceAction(c.addr, plancheck.ResourceActionUpdate),
+							plancheck.ExpectKnownValue(c.addr, tfjsonpath.New("endpoint_host"), knownvalue.StringExact(host)),
+							plancheck.ExpectKnownValue(c.addr, tfjsonpath.New("public_endpoints").AtSliceIndex(0).AtMapKey("host"), knownvalue.StringExact(host)),
+						}},
+						Check: resource.ComposeAggregateTestCheckFunc(
+							resource.TestCheckResourceAttr(c.addr, "endpoint_host", host),
+							resource.TestCheckResourceAttr(c.addr, "maintenance_window.day_of_week", "sunday"),
+							windowMaskOnly(f),
+						),
+					},
+				},
+			})
+		})
+	}
+}
+
+func TestClusterApplyDoesNotWaitForTheMaintenanceWindow(t *testing.T) {
+	f := startFakeServer(t)
+	c := windowedClusters["postgresql"]
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories(relay.Dial),
+		Steps: []resource.TestStep{
+			{Config: c.config(f, windowBlock("sunday", 3, ""))},
+			{
+				PreConfig: func() {
+					f.set(func() {
+						f.afterUpdate = func(db *serverv1.Database) {
+							db.Status.ActiveOps = append(db.Status.ActiveOps, &serverv1.ActiveOp{Type: "maintenance_window_pending", Resource: "maintenance-window"})
+						}
+					})
+				},
+				Config: c.config(f, windowBlock("sunday", 3, "")+"  parameters = { shared_buffers = \"256MB\" }\n"),
+				Check:  resource.TestCheckResourceAttr(c.addr, "parameters.shared_buffers", "256MB"),
+			},
+		},
 	})
 }

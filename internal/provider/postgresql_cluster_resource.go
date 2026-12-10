@@ -362,7 +362,7 @@ func (r *postgresqlClusterResource) ModifyPlan(ctx context.Context, req resource
 		resp.Diagnostics.Append(resp.Plan.Set(ctx, &prior)...)
 		return
 	}
-	kept := len(clusterUpdateMask(plan, prior)) == 0 && len(resp.RequiresReplace) == 0
+	kept := keepsEndpoints(clusterUpdateMask(plan, prior)) && len(resp.RequiresReplace) == 0
 	if kept {
 		plan.keepEndpoints(prior)
 	}
@@ -591,7 +591,7 @@ func (r *postgresqlClusterResource) Update(ctx context.Context, req resource.Upd
 		return
 	}
 	state := clusterFromProto(db, plan)
-	if len(paths) == 0 {
+	if keepsEndpoints(paths) {
 		state.keepEndpoints(plan)
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)

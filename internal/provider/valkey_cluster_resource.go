@@ -343,7 +343,7 @@ func (r *valkeyClusterResource) ModifyPlan(ctx context.Context, req resource.Mod
 		resp.Diagnostics.Append(resp.Plan.Set(ctx, &prior)...)
 		return
 	}
-	if len(valkeyUpdateMask(plan, prior)) == 0 && len(resp.RequiresReplace) == 0 {
+	if keepsEndpoints(valkeyUpdateMask(plan, prior)) && len(resp.RequiresReplace) == 0 {
 		plan.keepEndpoints(prior)
 	}
 	releaseCurrentTiers(plan.Nodes)
@@ -582,7 +582,7 @@ func (r *valkeyClusterResource) Update(ctx context.Context, req resource.UpdateR
 	}
 	state := valkeyClusterFromProto(db, plan)
 	state.Storage = keepPlannedStorage(state.Storage, plan.Storage)
-	if len(paths) == 0 {
+	if keepsEndpoints(paths) {
 		state.keepEndpoints(plan)
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
