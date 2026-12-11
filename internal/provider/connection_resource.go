@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/objectvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -39,6 +40,7 @@ type connectionModel struct {
 	Password           types.String      `tfsdk:"password"`
 	CredentialRef      types.String      `tfsdk:"credential_ref"`
 	CredentialSource   types.String      `tfsdk:"credential_source"`
+	IAMAuth            *iamAuthModel     `tfsdk:"iam_auth"`
 	Database           types.String      `tfsdk:"database"`
 	Listen             types.String      `tfsdk:"listen"`
 	AgentPool          types.String      `tfsdk:"agent_pool"`
@@ -57,6 +59,12 @@ type connectionModel struct {
 	ManagedBy          types.String      `tfsdk:"managed_by"`
 	DatabaseUser       types.String      `tfsdk:"database_user"`
 	DeletionProtection types.Bool        `tfsdk:"deletion_protection"`
+}
+
+type iamAuthModel struct {
+	Provider types.String `tfsdk:"provider"`
+	Region   types.String `tfsdk:"region"`
+	RoleARN  types.String `tfsdk:"role_arn"`
 }
 
 type redactRuleModel struct {
@@ -101,8 +109,20 @@ func (r *connectionResource) Schema(_ context.Context, _ resource.SchemaRequest,
 				Sensitive:           true,
 				MarkdownDescription: "Upstream password. Write-only on the API: changes made outside Terraform are not detected. Prefer `credential_ref`. Not allowed on a connection created for a database user.",
 			},
-			"credential_ref":      emptyString("Reference the agent resolves to a credential. Takes precedence over `password`. Set by the platform, and not allowed, on a connection created for a database user."),
-			"credential_source":   emptyString("Name of the external secret source that resolves `credential_ref`. Empty uses the agent's built-in source. Set by the platform, and not allowed, on a connection created for a database user."),
+			"credential_ref":    emptyString("Reference the agent resolves to a credential. Takes precedence over `password`. Set by the platform, and not allowed, on a connection created for a database user."),
+			"credential_source": emptyString("Name of the external secret source that resolves `credential_ref`. Empty uses the agent's built-in source. Set by the platform, and not allowed, on a connection created for a database user."),
+			"iam_auth": schema.SingleNestedAttribute{
+				Optional: true,
+				Validators: []validator.Object{
+					objectvalidator.ConflictsWith(path.MatchRoot("password"), path.MatchRoot("credential_ref"), path.MatchRoot("credential_source")),
+				},
+				MarkdownDescription: "Log in to the upstream with the agent's own cloud identity instead of a password: Amazon RDS and Aurora for `postgres` and `mysql`, MongoDB Atlas for `mongodb`. Conflicts with `password`, `credential_ref` and `credential_source`, and is not allowed on a connection created for a database user or bound to a Relay-managed database. Allow the agent's cloud identity in the database. Removing the block clears it; setting it clears a stored password or credential reference.",
+				Attributes: map[string]schema.Attribute{
+					"provider": schema.StringAttribute{Required: true, Validators: []validator.String{stringvalidator.OneOf("aws")}, MarkdownDescription: "Cloud provider of the identity. Only `aws` is supported."},
+					"region":   schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthAtLeast(1)}, MarkdownDescription: "AWS region the upstream runs in, for example `us-east-1`."},
+					"role_arn": schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthAtLeast(1)}, MarkdownDescription: "ARN of the IAM role to log in with."},
+				},
+			},
 			"database":            emptyString("Default database name. For a connection created for a database user, the logical database it is pinned to."),
 			"listen":              emptyString("Local listen address on the agent."),
 			"managed_database_id": schema.StringAttribute{Optional: true, MarkdownDescription: "Managed database this connection belongs to. Together with `user` and no `host`, the connection is created on that database user: the platform sets the address, CA and credential, and `host`, `credential_ref`, `credential_source`, `password`, `tls_cert`, `tls_key`, `tls_ca` and `host_tls_ca` are not allowed."},
@@ -312,13 +332,21 @@ func (r *connectionResource) Update(ctx context.Context, req resource.UpdateRequ
 	}
 	if !plan.forDatabaseUser() {
 		update.Host = plan.Host.ValueStringPointer()
-		update.CredentialRef = plan.CredentialRef.ValueStringPointer()
-		update.CredentialSource = plan.CredentialSource.ValueStringPointer()
 		update.Tls = &serverv1.TLSConfig{Cert: plan.TLSCert.ValueString(), Key: plan.TLSKey.ValueString(), Ca: plan.TLSCA.ValueString()}
 		update.HostTls = &serverv1.HostTLSConfig{Enabled: true, Ca: plan.HostTLSCA.ValueString()}
-		if !plan.Password.Equal(prior.Password) {
-			update.Password = stringPtr(plan.Password.ValueString())
+		if plan.IAMAuth == nil {
+			update.CredentialRef = plan.CredentialRef.ValueStringPointer()
+			update.CredentialSource = plan.CredentialSource.ValueStringPointer()
+			if !plan.Password.Equal(prior.Password) {
+				update.Password = stringPtr(plan.Password.ValueString())
+			}
 		}
+	}
+	switch {
+	case plan.IAMAuth != nil:
+		update.IamAuth = plan.IAMAuth.toProto()
+	case prior.IAMAuth != nil:
+		update.IamAuth = &serverv1.IAMAuth{}
 	}
 	disabling := false
 	if !plan.DeletionProtection.Equal(prior.DeletionProtection) {
@@ -391,7 +419,21 @@ func connectionToProto(plan connectionModel) *serverv1.Connection {
 		c.Tls = &serverv1.TLSConfig{Cert: plan.TLSCert.ValueString(), Key: plan.TLSKey.ValueString(), Ca: plan.TLSCA.ValueString()}
 		c.HostTls = &serverv1.HostTLSConfig{Enabled: true, Ca: plan.HostTLSCA.ValueString()}
 	}
+	if plan.IAMAuth != nil {
+		c.IamAuth = plan.IAMAuth.toProto()
+	}
 	return c
+}
+
+func (m *iamAuthModel) toProto() *serverv1.IAMAuth {
+	return &serverv1.IAMAuth{Provider: m.Provider.ValueString(), Region: m.Region.ValueString(), RoleArn: m.RoleARN.ValueString()}
+}
+
+func iamAuthFromProto(a *serverv1.IAMAuth) *iamAuthModel {
+	if a.GetProvider() == "" {
+		return nil
+	}
+	return &iamAuthModel{Provider: types.StringValue(a.GetProvider()), Region: nullIfEmpty(a.GetRegion()), RoleARN: nullIfEmpty(a.GetRoleArn())}
 }
 
 func (m connectionModel) forDatabaseUser() bool {
@@ -414,6 +456,7 @@ func connectionFromProto(c *serverv1.Connection, prior connectionModel) connecti
 		Password:           prior.Password,
 		CredentialRef:      types.StringValue(c.GetCredentialRef()),
 		CredentialSource:   types.StringValue(c.GetCredentialSource()),
+		IAMAuth:            iamAuthFromProto(c.GetIamAuth()),
 		Database:           types.StringValue(c.GetDatabase()),
 		Listen:             types.StringValue(c.GetListen()),
 		AgentPool:          types.StringValue(c.GetAgentPool()),

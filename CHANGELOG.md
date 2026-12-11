@@ -1,3 +1,9 @@
+## 0.1.6 (Unreleased)
+
+FEATURES:
+
+* resource/relay_connection: the `iam_auth` block (`provider = "aws"`, optional `region` and `role_arn`) makes the agent log in to Amazon RDS or Aurora (`postgres`, `mysql`) or MongoDB Atlas (`mongodb`) with its own AWS identity instead of a password. It conflicts with `password`, `credential_ref` and `credential_source`; setting it clears a stored password or credential reference, and removing it clears the block, so a connection can switch between IAM and a password in one apply. The platform refuses it for other engines, for a connection bound to a Relay-managed database and for one created for a database user, and needs the `iam_connection_auth` feature ([#143](https://github.com/relay-sh/terraform-provider-relay/pull/143))
+
 ## 0.1.5 (December 2, 2026)
 
 FEATURES:

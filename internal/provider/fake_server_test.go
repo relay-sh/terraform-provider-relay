@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -358,6 +359,27 @@ func normalizeTLS(c *serverv1.Connection) {
 	}
 }
 
+var (
+	iamRoleARN = regexp.MustCompile(`^arn:aws[a-z-]*:iam::[0-9]{12}:role/.+$`)
+	iamRegion  = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
+)
+
+func validateIAMAuth(c *serverv1.Connection, a *serverv1.IAMAuth) error {
+	switch {
+	case a.GetProvider() != "aws":
+		return status.Errorf(codes.InvalidArgument, "iam_auth provider %q is not supported", a.GetProvider())
+	case !slices.Contains([]string{"postgres", "mysql", "mongodb"}, c.GetEngine()):
+		return status.Errorf(codes.InvalidArgument, "iam_auth is not available for engine %q", c.GetEngine())
+	case c.GetManagedDatabaseId() != "" || c.GetDatabaseUser() != "":
+		return status.Error(codes.InvalidArgument, "iam_auth is not allowed on a connection bound to a managed database")
+	case a.GetRoleArn() != "" && !iamRoleARN.MatchString(a.GetRoleArn()):
+		return status.Errorf(codes.InvalidArgument, "iam_auth role_arn %q is not an IAM role ARN", a.GetRoleArn())
+	case a.GetRegion() != "" && !iamRegion.MatchString(a.GetRegion()):
+		return status.Errorf(codes.InvalidArgument, "iam_auth region %q is invalid", a.GetRegion())
+	}
+	return nil
+}
+
 func (f *fakeServer) CreateConnection(ctx context.Context, req *serverv1.CreateConnectionRequest) (*serverv1.CreateConnectionResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -370,6 +392,17 @@ func (f *fakeServer) CreateConnection(ctx context.Context, req *serverv1.CreateC
 		return nil, status.Error(codes.AlreadyExists, "connection already exists")
 	}
 	c := proto.Clone(req.GetConnection()).(*serverv1.Connection)
+	if c.GetIamAuth().GetProvider() == "" {
+		c.IamAuth = nil
+	}
+	if c.IamAuth != nil {
+		if c.GetPassword() != "" || c.GetCredentialRef() != "" || c.GetCredentialSource() != "" {
+			return nil, status.Error(codes.InvalidArgument, "iam_auth cannot be combined with password, credential_ref or credential_source")
+		}
+		if err := validateIAMAuth(c, c.IamAuth); err != nil {
+			return nil, err
+		}
+	}
 	if c.GetManagedDatabaseId() != "" && c.GetUser() != "" && c.GetHost() == "" {
 		if field := platformFieldSet(c); field != "" {
 			return nil, status.Errorf(codes.InvalidArgument, "%s is set by the platform when a connection is created for a database user", field)
@@ -452,6 +485,24 @@ func (f *fakeServer) UpdateConnection(ctx context.Context, req *serverv1.UpdateC
 	}
 	if c.GetDatabaseUser() != "" && (req.Host != nil || req.HostTls != nil || req.Tls != nil || req.CredentialRef != nil || req.CredentialSource != nil || req.Password != nil) {
 		return nil, status.Error(codes.InvalidArgument, "platform fields cannot be updated")
+	}
+	if iam := req.GetIamAuth(); iam.GetProvider() != "" {
+		if req.Password != nil || req.CredentialRef != nil || req.CredentialSource != nil {
+			return nil, status.Error(codes.InvalidArgument, "iam_auth cannot be combined with password, credential_ref or credential_source")
+		}
+		next := proto.Clone(c).(*serverv1.Connection)
+		set(&next.Engine, req.Engine)
+		set(&next.ManagedDatabaseId, req.ManagedDatabaseId)
+		if req.GetClearManagedDatabaseId() {
+			next.ManagedDatabaseId = ""
+		}
+		if err := validateIAMAuth(next, iam); err != nil {
+			return nil, err
+		}
+		c.IamAuth = proto.Clone(iam).(*serverv1.IAMAuth)
+		c.CredentialRef, c.CredentialSource, c.PasswordSet = "", "", false
+	} else if req.IamAuth != nil {
+		c.IamAuth = nil
 	}
 	set(&c.Engine, req.Engine)
 	set(&c.Host, req.Host)

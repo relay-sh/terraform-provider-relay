@@ -239,8 +239,12 @@ const (
 	ServerService_GetMigration_FullMethodName                    = "/relay.server.v1.ServerService/GetMigration"
 	ServerService_ListMigrations_FullMethodName                  = "/relay.server.v1.ServerService/ListMigrations"
 	ServerService_RequestMigrationCutover_FullMethodName         = "/relay.server.v1.ServerService/RequestMigrationCutover"
+	ServerService_ApplyMigrationSchemaChange_FullMethodName      = "/relay.server.v1.ServerService/ApplyMigrationSchemaChange"
 	ServerService_AbortMigration_FullMethodName                  = "/relay.server.v1.ServerService/AbortMigration"
 	ServerService_CompleteMigration_FullMethodName               = "/relay.server.v1.ServerService/CompleteMigration"
+	ServerService_TestMigrationSourceConnection_FullMethodName   = "/relay.server.v1.ServerService/TestMigrationSourceConnection"
+	ServerService_GetMigrationNetwork_FullMethodName             = "/relay.server.v1.ServerService/GetMigrationNetwork"
+	ServerService_CleanUpMigrationSource_FullMethodName          = "/relay.server.v1.ServerService/CleanUpMigrationSource"
 	ServerService_ListBackupSchedules_FullMethodName             = "/relay.server.v1.ServerService/ListBackupSchedules"
 	ServerService_ListBackups_FullMethodName                     = "/relay.server.v1.ServerService/ListBackups"
 	ServerService_GetBackupSchedule_FullMethodName               = "/relay.server.v1.ServerService/GetBackupSchedule"
@@ -859,12 +863,26 @@ type ServerServiceClient interface {
 	// GetMigration also returns the target's connection details once the migration is cut over.
 	GetMigration(ctx context.Context, in *GetMigrationRequest, opts ...grpc.CallOption) (*GetMigrationResponse, error)
 	ListMigrations(ctx context.Context, in *ListMigrationsRequest, opts ...grpc.CallOption) (*ListMigrationsResponse, error)
-	// RequestMigrationCutover asks the migration to fence the source and switch over.
+	// RequestMigrationCutover asks the migration to switch over. source_lock says whether Relay
+	// locks the source first; NONE is rejected for an offline migration.
 	RequestMigrationCutover(ctx context.Context, in *RequestMigrationCutoverRequest, opts ...grpc.CallOption) (*RequestMigrationCutoverResponse, error)
+	// ApplyMigrationSchemaChange applies a paused migration's additive schema change to the target and resumes it.
+	ApplyMigrationSchemaChange(ctx context.Context, in *ApplyMigrationSchemaChangeRequest, opts ...grpc.CallOption) (*ApplyMigrationSchemaChangeResponse, error)
 	// AbortMigration stops a migration before cutover and cleans up the source.
 	AbortMigration(ctx context.Context, in *AbortMigrationRequest, opts ...grpc.CallOption) (*AbortMigrationResponse, error)
 	// CompleteMigration ends a migration after cutover.
 	CompleteMigration(ctx context.Context, in *CompleteMigrationRequest, opts ...grpc.CallOption) (*CompleteMigrationResponse, error)
+	// TestMigrationSourceConnection only tests that the source can be reached and, with owner,
+	// that the owner login can set it up. Poll it with GetMigrationSourceCheck. Same gates as
+	// CheckMigrationSource.
+	TestMigrationSourceConnection(ctx context.Context, in *TestMigrationSourceConnectionRequest, opts ...grpc.CallOption) (*TestMigrationSourceConnectionResponse, error)
+	// GetMigrationNetwork returns the addresses a source database must allow for a placement
+	// and the SQL for setting the source up by hand. Same gates as CheckMigrationSource.
+	GetMigrationNetwork(ctx context.Context, in *GetMigrationNetworkRequest, opts ...grpc.CallOption) (*GetMigrationNetworkResponse, error)
+	// CleanUpMigrationSource restores the source, using the owner's login: it lifts the lock
+	// first when the source is still locked, then removes what the migration left. Only for a
+	// migration that is Completed, Aborted or Failed. Same gates as AbortMigration.
+	CleanUpMigrationSource(ctx context.Context, in *CleanUpMigrationSourceRequest, opts ...grpc.CallOption) (*CleanUpMigrationSourceResponse, error)
 	// ListBackupSchedules returns backup schedules for a managed database.
 	ListBackupSchedules(ctx context.Context, in *ListBackupSchedulesRequest, opts ...grpc.CallOption) (*ListBackupSchedulesResponse, error)
 	// ListBackups returns the backup snapshots taken for a managed database.
@@ -3309,6 +3327,16 @@ func (c *serverServiceClient) RequestMigrationCutover(ctx context.Context, in *R
 	return out, nil
 }
 
+func (c *serverServiceClient) ApplyMigrationSchemaChange(ctx context.Context, in *ApplyMigrationSchemaChangeRequest, opts ...grpc.CallOption) (*ApplyMigrationSchemaChangeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ApplyMigrationSchemaChangeResponse)
+	err := c.cc.Invoke(ctx, ServerService_ApplyMigrationSchemaChange_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *serverServiceClient) AbortMigration(ctx context.Context, in *AbortMigrationRequest, opts ...grpc.CallOption) (*AbortMigrationResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(AbortMigrationResponse)
@@ -3323,6 +3351,36 @@ func (c *serverServiceClient) CompleteMigration(ctx context.Context, in *Complet
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CompleteMigrationResponse)
 	err := c.cc.Invoke(ctx, ServerService_CompleteMigration_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *serverServiceClient) TestMigrationSourceConnection(ctx context.Context, in *TestMigrationSourceConnectionRequest, opts ...grpc.CallOption) (*TestMigrationSourceConnectionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(TestMigrationSourceConnectionResponse)
+	err := c.cc.Invoke(ctx, ServerService_TestMigrationSourceConnection_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *serverServiceClient) GetMigrationNetwork(ctx context.Context, in *GetMigrationNetworkRequest, opts ...grpc.CallOption) (*GetMigrationNetworkResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetMigrationNetworkResponse)
+	err := c.cc.Invoke(ctx, ServerService_GetMigrationNetwork_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *serverServiceClient) CleanUpMigrationSource(ctx context.Context, in *CleanUpMigrationSourceRequest, opts ...grpc.CallOption) (*CleanUpMigrationSourceResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CleanUpMigrationSourceResponse)
+	err := c.cc.Invoke(ctx, ServerService_CleanUpMigrationSource_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -4620,12 +4678,26 @@ type ServerServiceServer interface {
 	// GetMigration also returns the target's connection details once the migration is cut over.
 	GetMigration(context.Context, *GetMigrationRequest) (*GetMigrationResponse, error)
 	ListMigrations(context.Context, *ListMigrationsRequest) (*ListMigrationsResponse, error)
-	// RequestMigrationCutover asks the migration to fence the source and switch over.
+	// RequestMigrationCutover asks the migration to switch over. source_lock says whether Relay
+	// locks the source first; NONE is rejected for an offline migration.
 	RequestMigrationCutover(context.Context, *RequestMigrationCutoverRequest) (*RequestMigrationCutoverResponse, error)
+	// ApplyMigrationSchemaChange applies a paused migration's additive schema change to the target and resumes it.
+	ApplyMigrationSchemaChange(context.Context, *ApplyMigrationSchemaChangeRequest) (*ApplyMigrationSchemaChangeResponse, error)
 	// AbortMigration stops a migration before cutover and cleans up the source.
 	AbortMigration(context.Context, *AbortMigrationRequest) (*AbortMigrationResponse, error)
 	// CompleteMigration ends a migration after cutover.
 	CompleteMigration(context.Context, *CompleteMigrationRequest) (*CompleteMigrationResponse, error)
+	// TestMigrationSourceConnection only tests that the source can be reached and, with owner,
+	// that the owner login can set it up. Poll it with GetMigrationSourceCheck. Same gates as
+	// CheckMigrationSource.
+	TestMigrationSourceConnection(context.Context, *TestMigrationSourceConnectionRequest) (*TestMigrationSourceConnectionResponse, error)
+	// GetMigrationNetwork returns the addresses a source database must allow for a placement
+	// and the SQL for setting the source up by hand. Same gates as CheckMigrationSource.
+	GetMigrationNetwork(context.Context, *GetMigrationNetworkRequest) (*GetMigrationNetworkResponse, error)
+	// CleanUpMigrationSource restores the source, using the owner's login: it lifts the lock
+	// first when the source is still locked, then removes what the migration left. Only for a
+	// migration that is Completed, Aborted or Failed. Same gates as AbortMigration.
+	CleanUpMigrationSource(context.Context, *CleanUpMigrationSourceRequest) (*CleanUpMigrationSourceResponse, error)
 	// ListBackupSchedules returns backup schedules for a managed database.
 	ListBackupSchedules(context.Context, *ListBackupSchedulesRequest) (*ListBackupSchedulesResponse, error)
 	// ListBackups returns the backup snapshots taken for a managed database.
@@ -5521,11 +5593,23 @@ func (UnimplementedServerServiceServer) ListMigrations(context.Context, *ListMig
 func (UnimplementedServerServiceServer) RequestMigrationCutover(context.Context, *RequestMigrationCutoverRequest) (*RequestMigrationCutoverResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RequestMigrationCutover not implemented")
 }
+func (UnimplementedServerServiceServer) ApplyMigrationSchemaChange(context.Context, *ApplyMigrationSchemaChangeRequest) (*ApplyMigrationSchemaChangeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ApplyMigrationSchemaChange not implemented")
+}
 func (UnimplementedServerServiceServer) AbortMigration(context.Context, *AbortMigrationRequest) (*AbortMigrationResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AbortMigration not implemented")
 }
 func (UnimplementedServerServiceServer) CompleteMigration(context.Context, *CompleteMigrationRequest) (*CompleteMigrationResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CompleteMigration not implemented")
+}
+func (UnimplementedServerServiceServer) TestMigrationSourceConnection(context.Context, *TestMigrationSourceConnectionRequest) (*TestMigrationSourceConnectionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method TestMigrationSourceConnection not implemented")
+}
+func (UnimplementedServerServiceServer) GetMigrationNetwork(context.Context, *GetMigrationNetworkRequest) (*GetMigrationNetworkResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetMigrationNetwork not implemented")
+}
+func (UnimplementedServerServiceServer) CleanUpMigrationSource(context.Context, *CleanUpMigrationSourceRequest) (*CleanUpMigrationSourceResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CleanUpMigrationSource not implemented")
 }
 func (UnimplementedServerServiceServer) ListBackupSchedules(context.Context, *ListBackupSchedulesRequest) (*ListBackupSchedulesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListBackupSchedules not implemented")
@@ -9726,6 +9810,24 @@ func _ServerService_RequestMigrationCutover_Handler(srv interface{}, ctx context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ServerService_ApplyMigrationSchemaChange_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ApplyMigrationSchemaChangeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ServerServiceServer).ApplyMigrationSchemaChange(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ServerService_ApplyMigrationSchemaChange_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ServerServiceServer).ApplyMigrationSchemaChange(ctx, req.(*ApplyMigrationSchemaChangeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ServerService_AbortMigration_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(AbortMigrationRequest)
 	if err := dec(in); err != nil {
@@ -9758,6 +9860,60 @@ func _ServerService_CompleteMigration_Handler(srv interface{}, ctx context.Conte
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ServerServiceServer).CompleteMigration(ctx, req.(*CompleteMigrationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ServerService_TestMigrationSourceConnection_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TestMigrationSourceConnectionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ServerServiceServer).TestMigrationSourceConnection(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ServerService_TestMigrationSourceConnection_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ServerServiceServer).TestMigrationSourceConnection(ctx, req.(*TestMigrationSourceConnectionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ServerService_GetMigrationNetwork_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetMigrationNetworkRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ServerServiceServer).GetMigrationNetwork(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ServerService_GetMigrationNetwork_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ServerServiceServer).GetMigrationNetwork(ctx, req.(*GetMigrationNetworkRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ServerService_CleanUpMigrationSource_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CleanUpMigrationSourceRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ServerServiceServer).CleanUpMigrationSource(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ServerService_CleanUpMigrationSource_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ServerServiceServer).CleanUpMigrationSource(ctx, req.(*CleanUpMigrationSourceRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -11996,12 +12152,28 @@ var ServerService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _ServerService_RequestMigrationCutover_Handler,
 		},
 		{
+			MethodName: "ApplyMigrationSchemaChange",
+			Handler:    _ServerService_ApplyMigrationSchemaChange_Handler,
+		},
+		{
 			MethodName: "AbortMigration",
 			Handler:    _ServerService_AbortMigration_Handler,
 		},
 		{
 			MethodName: "CompleteMigration",
 			Handler:    _ServerService_CompleteMigration_Handler,
+		},
+		{
+			MethodName: "TestMigrationSourceConnection",
+			Handler:    _ServerService_TestMigrationSourceConnection_Handler,
+		},
+		{
+			MethodName: "GetMigrationNetwork",
+			Handler:    _ServerService_GetMigrationNetwork_Handler,
+		},
+		{
+			MethodName: "CleanUpMigrationSource",
+			Handler:    _ServerService_CleanUpMigrationSource_Handler,
 		},
 		{
 			MethodName: "ListBackupSchedules",
@@ -12322,6 +12494,7 @@ const (
 	AdminService_AdminSetOrganizationPlan_FullMethodName          = "/relay.server.v1.AdminService/AdminSetOrganizationPlan"
 	AdminService_AdminCreatePriceVersion_FullMethodName           = "/relay.server.v1.AdminService/AdminCreatePriceVersion"
 	AdminService_AdminPinOrganizationPriceVersion_FullMethodName  = "/relay.server.v1.AdminService/AdminPinOrganizationPriceVersion"
+	AdminService_AdminSetOrganizationCurrency_FullMethodName      = "/relay.server.v1.AdminService/AdminSetOrganizationCurrency"
 	AdminService_AdminGetEffectivePriceBook_FullMethodName        = "/relay.server.v1.AdminService/AdminGetEffectivePriceBook"
 	AdminService_AdminListPriceVersions_FullMethodName            = "/relay.server.v1.AdminService/AdminListPriceVersions"
 	AdminService_AdminGrantOrganizationComp_FullMethodName        = "/relay.server.v1.AdminService/AdminGrantOrganizationComp"
@@ -12329,6 +12502,9 @@ const (
 	AdminService_AdminGrantOrganizationCredit_FullMethodName      = "/relay.server.v1.AdminService/AdminGrantOrganizationCredit"
 	AdminService_AdminRevokeOrganizationCredit_FullMethodName     = "/relay.server.v1.AdminService/AdminRevokeOrganizationCredit"
 	AdminService_AdminListOrganizationGrants_FullMethodName       = "/relay.server.v1.AdminService/AdminListOrganizationGrants"
+	AdminService_AdminSetOrganizationBillingTerms_FullMethodName  = "/relay.server.v1.AdminService/AdminSetOrganizationBillingTerms"
+	AdminService_AdminGetOrganizationBillingTerms_FullMethodName  = "/relay.server.v1.AdminService/AdminGetOrganizationBillingTerms"
+	AdminService_AdminListOrganizationInstallments_FullMethodName = "/relay.server.v1.AdminService/AdminListOrganizationInstallments"
 	AdminService_AdminListOrganizationContracts_FullMethodName    = "/relay.server.v1.AdminService/AdminListOrganizationContracts"
 	AdminService_AdminGetOrganizationContract_FullMethodName      = "/relay.server.v1.AdminService/AdminGetOrganizationContract"
 	AdminService_AdminCreateOrganizationContract_FullMethodName   = "/relay.server.v1.AdminService/AdminCreateOrganizationContract"
@@ -12437,6 +12613,10 @@ type AdminServiceClient interface {
 	// AdminPinOrganizationPriceVersion pins an org to a price-book version of its
 	// billing currency, or unpins it (blank version_id), from its next period.
 	AdminPinOrganizationPriceVersion(ctx context.Context, in *AdminPinOrganizationPriceVersionRequest, opts ...grpc.CallOption) (*AdminPinOrganizationPriceVersionResponse, error)
+	// AdminSetOrganizationCurrency changes an org's billing currency (usd or brl)
+	// from its next billing period and clears its price-version pin;
+	// FAILED_PRECONDITION while a live Stripe subscription exists.
+	AdminSetOrganizationCurrency(ctx context.Context, in *AdminSetOrganizationCurrencyRequest, opts ...grpc.CallOption) (*AdminSetOrganizationCurrencyResponse, error)
 	// AdminGetEffectivePriceBook returns the price book pricing an org's current
 	// period (and why) and the next period's; without org_id, the active version
 	// of a currency.
@@ -12464,6 +12644,18 @@ type AdminServiceClient interface {
 	// newest first, with credit balances. Revoked grants are included only with
 	// include_revoked.
 	AdminListOrganizationGrants(ctx context.Context, in *AdminListOrganizationGrantsRequest, opts ...grpc.CallOption) (*AdminListOrganizationGrantsResponse, error)
+	// AdminSetOrganizationBillingTerms sets how an organization pays: charge the
+	// saved payment method (the default) or send an invoice with a schedule and
+	// payment methods, from the period closing next. FAILED_PRECONDITION while a
+	// live subscription exists, the org has no Stripe customer, or boleto/pix is
+	// chosen for an org not billed in BRL.
+	AdminSetOrganizationBillingTerms(ctx context.Context, in *AdminSetOrganizationBillingTermsRequest, opts ...grpc.CallOption) (*AdminSetOrganizationBillingTermsResponse, error)
+	// AdminGetOrganizationBillingTerms returns an organization's billing terms;
+	// charge_automatically when none are set.
+	AdminGetOrganizationBillingTerms(ctx context.Context, in *AdminGetOrganizationBillingTermsRequest, opts ...grpc.CallOption) (*AdminGetOrganizationBillingTermsResponse, error)
+	// AdminListOrganizationInstallments lists the installments of the
+	// organization's billing periods starting in [from, to), oldest first.
+	AdminListOrganizationInstallments(ctx context.Context, in *AdminListOrganizationInstallmentsRequest, opts ...grpc.CallOption) (*AdminListOrganizationInstallmentsResponse, error)
 	// AdminListOrganizationContracts lists an organization's contracts, newest
 	// first. Fails with FailedPrecondition when contracts are not configured.
 	AdminListOrganizationContracts(ctx context.Context, in *AdminListOrganizationContractsRequest, opts ...grpc.CallOption) (*AdminListOrganizationContractsResponse, error)
@@ -12767,6 +12959,16 @@ func (c *adminServiceClient) AdminPinOrganizationPriceVersion(ctx context.Contex
 	return out, nil
 }
 
+func (c *adminServiceClient) AdminSetOrganizationCurrency(ctx context.Context, in *AdminSetOrganizationCurrencyRequest, opts ...grpc.CallOption) (*AdminSetOrganizationCurrencyResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminSetOrganizationCurrencyResponse)
+	err := c.cc.Invoke(ctx, AdminService_AdminSetOrganizationCurrency_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *adminServiceClient) AdminGetEffectivePriceBook(ctx context.Context, in *AdminGetEffectivePriceBookRequest, opts ...grpc.CallOption) (*AdminGetEffectivePriceBookResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(AdminGetEffectivePriceBookResponse)
@@ -12831,6 +13033,36 @@ func (c *adminServiceClient) AdminListOrganizationGrants(ctx context.Context, in
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(AdminListOrganizationGrantsResponse)
 	err := c.cc.Invoke(ctx, AdminService_AdminListOrganizationGrants_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) AdminSetOrganizationBillingTerms(ctx context.Context, in *AdminSetOrganizationBillingTermsRequest, opts ...grpc.CallOption) (*AdminSetOrganizationBillingTermsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminSetOrganizationBillingTermsResponse)
+	err := c.cc.Invoke(ctx, AdminService_AdminSetOrganizationBillingTerms_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) AdminGetOrganizationBillingTerms(ctx context.Context, in *AdminGetOrganizationBillingTermsRequest, opts ...grpc.CallOption) (*AdminGetOrganizationBillingTermsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminGetOrganizationBillingTermsResponse)
+	err := c.cc.Invoke(ctx, AdminService_AdminGetOrganizationBillingTerms_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) AdminListOrganizationInstallments(ctx context.Context, in *AdminListOrganizationInstallmentsRequest, opts ...grpc.CallOption) (*AdminListOrganizationInstallmentsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminListOrganizationInstallmentsResponse)
+	err := c.cc.Invoke(ctx, AdminService_AdminListOrganizationInstallments_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -13573,6 +13805,10 @@ type AdminServiceServer interface {
 	// AdminPinOrganizationPriceVersion pins an org to a price-book version of its
 	// billing currency, or unpins it (blank version_id), from its next period.
 	AdminPinOrganizationPriceVersion(context.Context, *AdminPinOrganizationPriceVersionRequest) (*AdminPinOrganizationPriceVersionResponse, error)
+	// AdminSetOrganizationCurrency changes an org's billing currency (usd or brl)
+	// from its next billing period and clears its price-version pin;
+	// FAILED_PRECONDITION while a live Stripe subscription exists.
+	AdminSetOrganizationCurrency(context.Context, *AdminSetOrganizationCurrencyRequest) (*AdminSetOrganizationCurrencyResponse, error)
 	// AdminGetEffectivePriceBook returns the price book pricing an org's current
 	// period (and why) and the next period's; without org_id, the active version
 	// of a currency.
@@ -13600,6 +13836,18 @@ type AdminServiceServer interface {
 	// newest first, with credit balances. Revoked grants are included only with
 	// include_revoked.
 	AdminListOrganizationGrants(context.Context, *AdminListOrganizationGrantsRequest) (*AdminListOrganizationGrantsResponse, error)
+	// AdminSetOrganizationBillingTerms sets how an organization pays: charge the
+	// saved payment method (the default) or send an invoice with a schedule and
+	// payment methods, from the period closing next. FAILED_PRECONDITION while a
+	// live subscription exists, the org has no Stripe customer, or boleto/pix is
+	// chosen for an org not billed in BRL.
+	AdminSetOrganizationBillingTerms(context.Context, *AdminSetOrganizationBillingTermsRequest) (*AdminSetOrganizationBillingTermsResponse, error)
+	// AdminGetOrganizationBillingTerms returns an organization's billing terms;
+	// charge_automatically when none are set.
+	AdminGetOrganizationBillingTerms(context.Context, *AdminGetOrganizationBillingTermsRequest) (*AdminGetOrganizationBillingTermsResponse, error)
+	// AdminListOrganizationInstallments lists the installments of the
+	// organization's billing periods starting in [from, to), oldest first.
+	AdminListOrganizationInstallments(context.Context, *AdminListOrganizationInstallmentsRequest) (*AdminListOrganizationInstallmentsResponse, error)
 	// AdminListOrganizationContracts lists an organization's contracts, newest
 	// first. Fails with FailedPrecondition when contracts are not configured.
 	AdminListOrganizationContracts(context.Context, *AdminListOrganizationContractsRequest) (*AdminListOrganizationContractsResponse, error)
@@ -13854,6 +14102,9 @@ func (UnimplementedAdminServiceServer) AdminCreatePriceVersion(context.Context, 
 func (UnimplementedAdminServiceServer) AdminPinOrganizationPriceVersion(context.Context, *AdminPinOrganizationPriceVersionRequest) (*AdminPinOrganizationPriceVersionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminPinOrganizationPriceVersion not implemented")
 }
+func (UnimplementedAdminServiceServer) AdminSetOrganizationCurrency(context.Context, *AdminSetOrganizationCurrencyRequest) (*AdminSetOrganizationCurrencyResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminSetOrganizationCurrency not implemented")
+}
 func (UnimplementedAdminServiceServer) AdminGetEffectivePriceBook(context.Context, *AdminGetEffectivePriceBookRequest) (*AdminGetEffectivePriceBookResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminGetEffectivePriceBook not implemented")
 }
@@ -13874,6 +14125,15 @@ func (UnimplementedAdminServiceServer) AdminRevokeOrganizationCredit(context.Con
 }
 func (UnimplementedAdminServiceServer) AdminListOrganizationGrants(context.Context, *AdminListOrganizationGrantsRequest) (*AdminListOrganizationGrantsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminListOrganizationGrants not implemented")
+}
+func (UnimplementedAdminServiceServer) AdminSetOrganizationBillingTerms(context.Context, *AdminSetOrganizationBillingTermsRequest) (*AdminSetOrganizationBillingTermsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminSetOrganizationBillingTerms not implemented")
+}
+func (UnimplementedAdminServiceServer) AdminGetOrganizationBillingTerms(context.Context, *AdminGetOrganizationBillingTermsRequest) (*AdminGetOrganizationBillingTermsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminGetOrganizationBillingTerms not implemented")
+}
+func (UnimplementedAdminServiceServer) AdminListOrganizationInstallments(context.Context, *AdminListOrganizationInstallmentsRequest) (*AdminListOrganizationInstallmentsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminListOrganizationInstallments not implemented")
 }
 func (UnimplementedAdminServiceServer) AdminListOrganizationContracts(context.Context, *AdminListOrganizationContractsRequest) (*AdminListOrganizationContractsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminListOrganizationContracts not implemented")
@@ -14232,6 +14492,24 @@ func _AdminService_AdminPinOrganizationPriceVersion_Handler(srv interface{}, ctx
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AdminService_AdminSetOrganizationCurrency_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminSetOrganizationCurrencyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).AdminSetOrganizationCurrency(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_AdminSetOrganizationCurrency_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).AdminSetOrganizationCurrency(ctx, req.(*AdminSetOrganizationCurrencyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _AdminService_AdminGetEffectivePriceBook_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(AdminGetEffectivePriceBookRequest)
 	if err := dec(in); err != nil {
@@ -14354,6 +14632,60 @@ func _AdminService_AdminListOrganizationGrants_Handler(srv interface{}, ctx cont
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(AdminServiceServer).AdminListOrganizationGrants(ctx, req.(*AdminListOrganizationGrantsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_AdminSetOrganizationBillingTerms_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminSetOrganizationBillingTermsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).AdminSetOrganizationBillingTerms(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_AdminSetOrganizationBillingTerms_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).AdminSetOrganizationBillingTerms(ctx, req.(*AdminSetOrganizationBillingTermsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_AdminGetOrganizationBillingTerms_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminGetOrganizationBillingTermsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).AdminGetOrganizationBillingTerms(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_AdminGetOrganizationBillingTerms_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).AdminGetOrganizationBillingTerms(ctx, req.(*AdminGetOrganizationBillingTermsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_AdminListOrganizationInstallments_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminListOrganizationInstallmentsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).AdminListOrganizationInstallments(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_AdminListOrganizationInstallments_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).AdminListOrganizationInstallments(ctx, req.(*AdminListOrganizationInstallmentsRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -15654,6 +15986,10 @@ var AdminService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _AdminService_AdminPinOrganizationPriceVersion_Handler,
 		},
 		{
+			MethodName: "AdminSetOrganizationCurrency",
+			Handler:    _AdminService_AdminSetOrganizationCurrency_Handler,
+		},
+		{
 			MethodName: "AdminGetEffectivePriceBook",
 			Handler:    _AdminService_AdminGetEffectivePriceBook_Handler,
 		},
@@ -15680,6 +16016,18 @@ var AdminService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AdminListOrganizationGrants",
 			Handler:    _AdminService_AdminListOrganizationGrants_Handler,
+		},
+		{
+			MethodName: "AdminSetOrganizationBillingTerms",
+			Handler:    _AdminService_AdminSetOrganizationBillingTerms_Handler,
+		},
+		{
+			MethodName: "AdminGetOrganizationBillingTerms",
+			Handler:    _AdminService_AdminGetOrganizationBillingTerms_Handler,
+		},
+		{
+			MethodName: "AdminListOrganizationInstallments",
+			Handler:    _AdminService_AdminListOrganizationInstallments_Handler,
 		},
 		{
 			MethodName: "AdminListOrganizationContracts",
