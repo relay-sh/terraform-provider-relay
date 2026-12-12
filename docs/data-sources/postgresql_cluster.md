@@ -41,6 +41,7 @@ output "billing_regions" {
 - `distribution` (Attributes) The standby spread across regions. Null for a single-region cluster, and for a PostgreSQL cluster with a stretched distribution, which Terraform does not model. (see [below for nested schema](#nestedatt--distribution))
 - `endpoint_host` (String) Public read-write endpoint host. Empty until the platform publishes it.
 - `endpoint_port` (Number) Public read-write endpoint port.
+- `maintenance_window` (Attributes) Weekly slot, in UTC, for restarts; null when the cluster has none. (see [below for nested schema](#nestedatt--maintenance_window))
 - `managed_by` (String) Owner tag, empty when unmanaged.
 - `phase` (String)
 - `private_endpoints` (Attributes List) (see [below for nested schema](#nestedatt--private_endpoints))
@@ -70,6 +71,17 @@ Read-Only:
 - `primary` (Boolean) Whether this region holds the primary.
 - `region` (String) Region name.
 
+
+
+<a id="nestedatt--maintenance_window"></a>
+### Nested Schema for `maintenance_window`
+
+Read-Only:
+
+- `day_of_week` (String)
+- `duration_minutes` (Number)
+- `start_hour` (Number)
+- `start_minute` (Number)
 
 
 <a id="nestedatt--private_endpoints"></a>

@@ -9,7 +9,7 @@ require (
 	github.com/hashicorp/terraform-plugin-framework-validators v0.19.0
 	github.com/hashicorp/terraform-plugin-go v0.31.0
 	github.com/hashicorp/terraform-plugin-testing v1.16.0
-	github.com/relay-sh/relay-go v0.0.2-0.20261211220311-49b7a5d63f03
+	github.com/relay-sh/relay-go v0.0.2-0.20261212131816-244f31fe7c7e
 	google.golang.org/grpc v1.83.2
 	google.golang.org/protobuf v1.36.11
 )

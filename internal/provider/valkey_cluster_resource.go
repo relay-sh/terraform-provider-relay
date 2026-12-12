@@ -74,6 +74,7 @@ type valkeyClusterModel struct {
 	Parameters           types.Map                       `tfsdk:"parameters"`
 	KeepBackupsOnDestroy types.Bool                      `tfsdk:"keep_backups_on_destroy"`
 	DeletionProtection   types.Bool                      `tfsdk:"deletion_protection"`
+	MaintenanceWindow    types.Object                    `tfsdk:"maintenance_window"`
 	ManagedBy            types.String                    `tfsdk:"managed_by"`
 	Restore              types.Object                    `tfsdk:"restore"`
 	DefaultConnections   types.Object                    `tfsdk:"default_connections"`
@@ -196,6 +197,7 @@ func (r *valkeyClusterResource) Schema(ctx context.Context, _ resource.SchemaReq
 				MarkdownDescription: "Keep the cluster's backups when it is destroyed.",
 			},
 			"deletion_protection": deletionProtectionAttribute("cluster"),
+			"maintenance_window":  maintenanceWindowAttribute(),
 			"managed_by":          clusterManagedByAttribute(),
 			"restore": restoreAttribute("`mode`, `version` when set, and the node group label must match the source's.",
 				"Recover up to this instant, RFC 3339, for example `2026-10-31T12:00:00Z`. It replays the source's AOF archive, so it needs `mode = \"replication\"`, "+
@@ -341,7 +343,7 @@ func (r *valkeyClusterResource) ModifyPlan(ctx context.Context, req resource.Mod
 		resp.Diagnostics.Append(resp.Plan.Set(ctx, &prior)...)
 		return
 	}
-	if len(valkeyUpdateMask(plan, prior)) == 0 && len(resp.RequiresReplace) == 0 {
+	if keepsEndpoints(valkeyUpdateMask(plan, prior)) && len(resp.RequiresReplace) == 0 {
 		plan.keepEndpoints(prior)
 	}
 	releaseCurrentTiers(plan.Nodes)
@@ -356,7 +358,7 @@ func (m *valkeyClusterModel) keepEndpoints(from valkeyClusterModel) {
 func sameSettings(a, b valkeyClusterModel) bool {
 	return a.Name.Equal(b.Name) && a.WorkspaceID.Equal(b.WorkspaceID) && a.Version.Equal(b.Version) && a.Mode.Equal(b.Mode) &&
 		a.Storage.Equal(b.Storage) && a.Shards.Equal(b.Shards) && a.ReplicasPerShard.Equal(b.ReplicasPerShard) && a.Parameters.Equal(b.Parameters) &&
-		a.KeepBackupsOnDestroy.Equal(b.KeepBackupsOnDestroy) && a.DeletionProtection.Equal(b.DeletionProtection) && a.ManagedBy.Equal(b.ManagedBy) && a.Restore.Equal(b.Restore) &&
+		a.KeepBackupsOnDestroy.Equal(b.KeepBackupsOnDestroy) && a.DeletionProtection.Equal(b.DeletionProtection) && a.MaintenanceWindow.Equal(b.MaintenanceWindow) && a.ManagedBy.Equal(b.ManagedBy) && a.Restore.Equal(b.Restore) &&
 		a.DefaultConnections.Equal(b.DefaultConnections) && a.Distribution.Equal(b.Distribution) && a.Timeouts.Equal(b.Timeouts)
 }
 
@@ -473,8 +475,8 @@ func (r *valkeyClusterResource) convergeRestore(ctx context.Context, config tfsd
 		return nil
 	}
 	var paths []string
-	for _, root := range driftedRoots(config, resp.State, []string{"nodes", "storage", "shards", "replicas_per_shard", "parameters"}) {
-		p := map[string]string{"nodes": "nodes", "storage": "storage", "shards": "valkey", "replicas_per_shard": "valkey", "parameters": "valkey.parameters"}[root]
+	for _, root := range driftedRoots(config, resp.State, []string{"nodes", "storage", "shards", "replicas_per_shard", "parameters", maintenanceWindowRoot}) {
+		p := map[string]string{"nodes": "nodes", "storage": "storage", "shards": "valkey", "replicas_per_shard": "valkey", "parameters": "valkey.parameters", maintenanceWindowRoot: maintenanceWindowRoot}[root]
 		if !slices.Contains(paths, p) {
 			paths = append(paths, p)
 		}
@@ -580,7 +582,7 @@ func (r *valkeyClusterResource) Update(ctx context.Context, req resource.UpdateR
 	}
 	state := valkeyClusterFromProto(db, plan)
 	state.Storage = keepPlannedStorage(state.Storage, plan.Storage)
-	if len(paths) == 0 {
+	if keepsEndpoints(paths) {
 		state.keepEndpoints(plan)
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
@@ -613,11 +615,12 @@ func (r *valkeyClusterResource) ImportState(ctx context.Context, req resource.Im
 
 func valkeySpecToProto(m valkeyClusterModel) *serverv1.DatabaseSpec {
 	spec := &serverv1.DatabaseSpec{
-		Engine:         engineValkey,
-		Version:        m.Version.ValueString(),
-		BackupsEnabled: true,
-		Storage:        storageToProto(m.Storage),
-		Distribution:   distributionToProto(m.Distribution),
+		Engine:            engineValkey,
+		Version:           m.Version.ValueString(),
+		BackupsEnabled:    true,
+		Storage:           storageToProto(m.Storage),
+		Distribution:      distributionToProto(m.Distribution),
+		MaintenanceWindow: maintenanceWindowToProto(m.MaintenanceWindow),
 		Valkey: &serverv1.ValkeyConfig{
 			Mode:             m.Mode.ValueString(),
 			Shards:           int32(m.Shards.ValueInt64()),
@@ -657,6 +660,9 @@ func valkeyUpdateMask(plan, prior valkeyClusterModel) []string {
 	}
 	if !plan.Distribution.Equal(prior.Distribution) {
 		paths = append(paths, "distribution")
+	}
+	if !plan.MaintenanceWindow.Equal(prior.MaintenanceWindow) {
+		paths = append(paths, maintenanceWindowRoot)
 	}
 	return paths
 }
@@ -759,6 +765,7 @@ func valkeyClusterFromProto(db *serverv1.Database, prior valkeyClusterModel) val
 		Parameters:           keepConfiguredParameterNames(v.GetParameters(), prior.Parameters),
 		KeepBackupsOnDestroy: prior.KeepBackupsOnDestroy,
 		DeletionProtection:   types.BoolValue(db.GetDeletionProtection()),
+		MaintenanceWindow:    maintenanceWindowFromProto(spec.GetMaintenanceWindow()),
 		ManagedBy:            types.StringValue(db.GetManagedBy()),
 		Restore:              prior.Restore,
 		DefaultConnections:   defaultConnectionsFromProto(db.GetDefaultConnections(), prior.DefaultConnections),

@@ -127,6 +127,7 @@ output "orders_region_endpoints" {
 - `deletion_protection` (Boolean) While `true`, the platform refuses to delete the cluster, and `terraform destroy` or a replacement fails before deleting it. Turning it on needs deletion protection enabled for the organization. Turning it off needs the `org.deletion_protection.disable` permission, which the owner and admin roles hold.
 - `distribution` (Block, Optional) Spreads the cluster across regions as a standby: one region serves reads and writes and the others replicate from it. Only with `mode = "replication"`. Add the block when you create the cluster: moving a cluster between a single region and a standby spread is refused by the platform. Move the primary by setting `primary = true` on another region and `false` on the current one, in an update that changes nothing else. Add or remove one region per update. The platform refuses a promotion while the new primary has not synchronized; forcing one can lose data and is not available from Terraform, so use the API, CLI or dashboard. (see [below for nested schema](#nestedblock--distribution))
 - `keep_backups_on_destroy` (Boolean) Keep the cluster's backups when it is destroyed.
+- `maintenance_window` (Attributes) Weekly slot, in UTC, for restarts. With a window, restarts for configuration changes and planned machine replacement wait for it; without one they can happen at any time. A machine the cloud provider is retiring is replaced at once either way. Removing the block clears the window. Setting one needs the maintenance window enabled for the organization. (see [below for nested schema](#nestedatt--maintenance_window))
 - `managed_by` (String) The tool that manages this cluster, recorded by Relay. Defaults to `terraform`; set it to another tool or an empty string. Clusters created before this attribute existed are tagged on the next apply.
 - `mode` (String) `replication` runs one primary and its replicas. `cluster` shards the keyspace across `shards` primaries, each with `replicas_per_shard` replicas. Changing it replaces the cluster.
 - `parameters` (Map of String) Valkey settings, for example `maxmemory-policy`. An empty map resets them to defaults; omitting the attribute leaves them unmanaged. Settings the platform manages, such as `maxmemory` or `port`, are rejected. The platform stores canonical names (lower case, aliases resolved); the spelling you configure is kept in state when it maps to the stored name.
@@ -239,6 +240,20 @@ Optional:
 
 - `primary` (Boolean) Whether this region holds the primary. Exactly one region does.
 
+
+
+<a id="nestedatt--maintenance_window"></a>
+### Nested Schema for `maintenance_window`
+
+Required:
+
+- `day_of_week` (String) Day the window opens, in UTC: `sunday` to `saturday`.
+- `start_hour` (Number) Hour the window opens, 0-23 UTC.
+
+Optional:
+
+- `duration_minutes` (Number) How long the window stays open, 30-480 minutes. A restart that started inside it finishes after it closes.
+- `start_minute` (Number) Minute the window opens, 0-59.
 
 
 <a id="nestedatt--restore"></a>

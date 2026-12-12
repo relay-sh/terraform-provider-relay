@@ -37,6 +37,7 @@ data "relay_documentdb_cluster" "catalog" {
 - `deletion_protection` (Boolean) Whether the platform refuses to delete the cluster.
 - `endpoint_host` (String) Public read-write endpoint host. Empty until the platform publishes it.
 - `endpoint_port` (Number) Public read-write endpoint port, 27017.
+- `maintenance_window` (Attributes) Weekly slot, in UTC, for restarts; null when the cluster has none. (see [below for nested schema](#nestedatt--maintenance_window))
 - `managed_by` (String) Owner tag, empty when unmanaged.
 - `nodes` (Attributes Map) The cluster's node group, keyed by its label. (see [below for nested schema](#nestedatt--nodes))
 - `phase` (String)
@@ -45,6 +46,17 @@ data "relay_documentdb_cluster" "catalog" {
 - `storage` (Attributes) Volume size of every node. (see [below for nested schema](#nestedatt--storage))
 - `total_nodes` (Number)
 - `version` (String) DocumentDB version, `17` or `18`.
+
+<a id="nestedatt--maintenance_window"></a>
+### Nested Schema for `maintenance_window`
+
+Read-Only:
+
+- `day_of_week` (String)
+- `duration_minutes` (Number)
+- `start_hour` (Number)
+- `start_minute` (Number)
+
 
 <a id="nestedatt--nodes"></a>
 ### Nested Schema for `nodes`

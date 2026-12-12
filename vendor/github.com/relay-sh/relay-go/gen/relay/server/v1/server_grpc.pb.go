@@ -868,7 +868,9 @@ type ServerServiceClient interface {
 	RequestMigrationCutover(ctx context.Context, in *RequestMigrationCutoverRequest, opts ...grpc.CallOption) (*RequestMigrationCutoverResponse, error)
 	// ApplyMigrationSchemaChange applies a paused migration's additive schema change to the target and resumes it.
 	ApplyMigrationSchemaChange(ctx context.Context, in *ApplyMigrationSchemaChangeRequest, opts ...grpc.CallOption) (*ApplyMigrationSchemaChangeResponse, error)
-	// AbortMigration stops a migration before cutover and cleans up the source.
+	// AbortMigration stops a migration and keeps the target. For an online migration it drops the
+	// replication slot and, if no other migration uses it, the publication. It lifts Relay's lock
+	// unless the cutover finished. CleanUpMigrationSource removes the rest.
 	AbortMigration(ctx context.Context, in *AbortMigrationRequest, opts ...grpc.CallOption) (*AbortMigrationResponse, error)
 	// CompleteMigration ends a migration after cutover.
 	CompleteMigration(ctx context.Context, in *CompleteMigrationRequest, opts ...grpc.CallOption) (*CompleteMigrationResponse, error)
@@ -4683,7 +4685,9 @@ type ServerServiceServer interface {
 	RequestMigrationCutover(context.Context, *RequestMigrationCutoverRequest) (*RequestMigrationCutoverResponse, error)
 	// ApplyMigrationSchemaChange applies a paused migration's additive schema change to the target and resumes it.
 	ApplyMigrationSchemaChange(context.Context, *ApplyMigrationSchemaChangeRequest) (*ApplyMigrationSchemaChangeResponse, error)
-	// AbortMigration stops a migration before cutover and cleans up the source.
+	// AbortMigration stops a migration and keeps the target. For an online migration it drops the
+	// replication slot and, if no other migration uses it, the publication. It lifts Relay's lock
+	// unless the cutover finished. CleanUpMigrationSource removes the rest.
 	AbortMigration(context.Context, *AbortMigrationRequest) (*AbortMigrationResponse, error)
 	// CompleteMigration ends a migration after cutover.
 	CompleteMigration(context.Context, *CompleteMigrationRequest) (*CompleteMigrationResponse, error)

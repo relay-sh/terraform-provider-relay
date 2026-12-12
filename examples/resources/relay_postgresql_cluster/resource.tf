@@ -5,6 +5,12 @@ resource "relay_postgresql_cluster" "billing" {
 
   deletion_protection = true
 
+  maintenance_window = {
+    day_of_week      = "sunday"
+    start_hour       = 3
+    duration_minutes = 120
+  }
+
   storage = {
     size = "200Gi"
     autoscale = {

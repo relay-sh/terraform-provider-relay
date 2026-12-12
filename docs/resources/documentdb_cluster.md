@@ -81,6 +81,7 @@ resource "relay_documentdb_cluster" "catalog_copy" {
 - `default_connections` (Attributes) Relay-managed users the platform creates once the cluster is running, each with a Relay connection that uses it: one read-only and one admin, since DocumentDB grants writes only with administration. Omitted on create, both are created, as the Relay console does; omitted afterwards, the current value is kept. Changing a role on an existing cluster creates it, or deletes its connection and then its user, without replacing the cluster; a user whose roles were changed outside Relay is kept. The platform applies a change after the apply returns. (see [below for nested schema](#nestedatt--default_connections))
 - `deletion_protection` (Boolean) While `true`, the platform refuses to delete the cluster, and `terraform destroy` or a replacement fails before deleting it. Turning it on needs deletion protection enabled for the organization. Turning it off needs the `org.deletion_protection.disable` permission, which the owner and admin roles hold.
 - `keep_backups_on_destroy` (Boolean) Keep the cluster's backups when it is destroyed.
+- `maintenance_window` (Attributes) Weekly slot, in UTC, for restarts. With a window, restarts for configuration changes and planned machine replacement wait for it; without one they can happen at any time. A machine the cloud provider is retiring is replaced at once either way. Removing the block clears the window. Setting one needs the maintenance window enabled for the organization. (see [below for nested schema](#nestedatt--maintenance_window))
 - `managed_by` (String) The tool that manages this cluster, recorded by Relay. Defaults to `terraform`; set it to another tool or an empty string. Clusters created before this attribute existed are tagged on the next apply.
 - `restore` (Attributes) Creates the cluster from another cluster's backups instead of empty. The platform picks the backup and starts the cluster with the source's settings; the provider then applies the configured nodes and settings. `version`, when set, must match the source's, and `nodes` must keep the label of the source's node group. Only read on create: changing it replaces the cluster, while adding it to or removing it from an existing cluster changes nothing. (see [below for nested schema](#nestedatt--restore))
 - `storage` (Attributes) Volume size of every node: each node holds the whole data set. Omit the block and the platform picks the size included with the tier, which the next read reports. (see [below for nested schema](#nestedatt--storage))
@@ -132,6 +133,20 @@ Optional:
 - `admin` (Boolean) The admin user and its connection. Omitted, it is `true` on create and keeps its current value afterwards.
 - `readonly` (Boolean) The read-only user and its connection. Omitted, it is `true` on create and keeps its current value afterwards.
 - `readwrite` (Boolean) Not available: DocumentDB has no readwrite role; use readonly or admin.
+
+
+<a id="nestedatt--maintenance_window"></a>
+### Nested Schema for `maintenance_window`
+
+Required:
+
+- `day_of_week` (String) Day the window opens, in UTC: `sunday` to `saturday`.
+- `start_hour` (Number) Hour the window opens, 0-23 UTC.
+
+Optional:
+
+- `duration_minutes` (Number) How long the window stays open, 30-480 minutes. A restart that started inside it finishes after it closes.
+- `start_minute` (Number) Minute the window opens, 0-59.
 
 
 <a id="nestedatt--restore"></a>

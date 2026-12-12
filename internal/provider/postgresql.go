@@ -50,7 +50,7 @@ var (
 
 func changing(st *serverv1.DatabaseStatus) bool {
 	return slices.ContainsFunc(st.GetActiveOps(), func(op *serverv1.ActiveOp) bool {
-		return op.GetType() != "backup" && op.GetType() != "wal_archiving_failed"
+		return !slices.Contains([]string{"backup", "wal_archiving_failed", "maintenance_window_pending"}, op.GetType())
 	})
 }
 

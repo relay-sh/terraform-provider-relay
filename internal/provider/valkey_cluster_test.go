@@ -983,7 +983,7 @@ func TestSameSettingsCoversEveryConfigurableAttribute(t *testing.T) {
 	(&valkeyClusterResource{}).Schema(context.Background(), fwresource.SchemaRequest{}, &resp)
 	covered := map[string]bool{
 		"workspace_id": true, "name": true, "version": true, "mode": true, "shards": true, "replicas_per_shard": true,
-		"nodes": true, "storage": true, "parameters": true, "keep_backups_on_destroy": true, "deletion_protection": true, "managed_by": true, "restore": true, "default_connections": true, "timeouts": true, "distribution": true,
+		"nodes": true, "storage": true, "parameters": true, "keep_backups_on_destroy": true, "deletion_protection": true, "managed_by": true, "restore": true, "default_connections": true, "timeouts": true, "distribution": true, "maintenance_window": true,
 	}
 	for name, a := range resp.Schema.Attributes {
 		if (a.IsRequired() || a.IsOptional()) && !covered[name] {
@@ -1106,6 +1106,7 @@ func TestChanging(t *testing.T) {
 		"none":        {nil, false},
 		"backup":      {[]*serverv1.ActiveOp{{Type: "backup"}}, false},
 		"wal warning": {[]*serverv1.ActiveOp{{Type: "wal_archiving_failed"}}, false},
+		"window wait": {[]*serverv1.ActiveOp{{Type: "maintenance_window_pending"}}, false},
 		"reconciling": {[]*serverv1.ActiveOp{{Type: "backup"}, {Type: "reconciling"}}, true},
 		"rolling":     {[]*serverv1.ActiveOp{{Type: "RollingRestart"}}, true},
 	}
