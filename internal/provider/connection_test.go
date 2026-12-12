@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 	"testing"
 
 	fwresource "github.com/hashicorp/terraform-plugin-framework/resource"
@@ -15,6 +16,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	serverv1 "github.com/relay-sh/relay-go/gen/relay/server/v1"
 	"github.com/relay-sh/relay-go/relay"
 )
 
@@ -426,4 +428,238 @@ func TestConnectionModifyPlanWaitsForAnUnknownHostOrUser(t *testing.T) {
 			t.Errorf("unknown %s: the plan must wait for the value, got replace %v, diagnostics %v", name, resp.RequiresReplace, resp.Diagnostics)
 		}
 	}
+}
+
+const iamAuthBody = `
+  user = "app"
+  iam_auth = {
+    provider = "aws"
+    region   = "us-east-1"
+    role_arn = "arn:aws:iam::123456789012:role/relay-agent"
+  }
+`
+
+func TestConnectionResource_IAMAuthLifecycle(t *testing.T) {
+	f := startFakeServer(t)
+	const addr = "relay_connection.this"
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories(relay.Dial),
+		CheckDestroy:             noConnectionsLeft(f),
+		Steps: []resource.TestStep{
+			{
+				Config: connectionConfig(f, "pg", iamAuthBody),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(addr, "iam_auth.provider", "aws"),
+					resource.TestCheckResourceAttr(addr, "iam_auth.region", "us-east-1"),
+					resource.TestCheckResourceAttr(addr, "iam_auth.role_arn", "arn:aws:iam::123456789012:role/relay-agent"),
+					resource.TestCheckResourceAttr(addr, "password_set", "false"),
+					resource.TestCheckResourceAttr(addr, "credential_ref", ""),
+					func(*terraform.State) error {
+						c := f.lastCreate.GetConnection()
+						iam := c.GetIamAuth()
+						if iam.GetProvider() != "aws" || iam.GetRegion() != "us-east-1" || iam.GetRoleArn() != "arn:aws:iam::123456789012:role/relay-agent" {
+							return fmt.Errorf("create iam_auth = %+v", iam)
+						}
+						if c.GetPassword() != "" || c.GetCredentialRef() != "" || c.GetCredentialSource() != "" {
+							return fmt.Errorf("an IAM connection must not carry a credential: %+v", c)
+						}
+						return nil
+					},
+				),
+			},
+			{Config: connectionConfig(f, "pg", iamAuthBody), PlanOnly: true},
+			{
+				Config: connectionConfig(f, "pg", `
+  user = "app"
+  iam_auth = { provider = "aws" }
+`),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(addr, "iam_auth.provider", "aws"),
+					resource.TestCheckNoResourceAttr(addr, "iam_auth.region"),
+					resource.TestCheckNoResourceAttr(addr, "iam_auth.role_arn"),
+					func(*terraform.State) error {
+						u := f.lastUpdate
+						if u.GetIamAuth().GetProvider() != "aws" || u.GetIamAuth().GetRegion() != "" {
+							return fmt.Errorf("update iam_auth = %+v", u.GetIamAuth())
+						}
+						if u.Password != nil || u.CredentialRef != nil || u.CredentialSource != nil {
+							return fmt.Errorf("an update that sets iam_auth must not send a credential: %+v", u)
+						}
+						return nil
+					},
+				),
+			},
+			{Config: connectionConfig(f, "pg", iamAuthBody)},
+			{
+				ResourceName:            addr,
+				ImportState:             true,
+				ImportStateId:           connWorkspace + "/pg",
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"password"},
+			},
+			{
+				Config: connectionConfig(f, "pg", `
+  user     = "app"
+  password = "secret"
+`),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckNoResourceAttr(addr, "iam_auth"),
+					resource.TestCheckResourceAttr(addr, "password_set", "true"),
+					func(*terraform.State) error {
+						u := f.lastUpdate
+						if u.IamAuth == nil || u.GetIamAuth().GetProvider() != "" {
+							return fmt.Errorf("dropping iam_auth must send an empty one, got %+v", u.IamAuth)
+						}
+						if u.Password == nil || u.GetPassword() != "secret" {
+							return errors.New("the password must be sent in the same update")
+						}
+						return nil
+					},
+				),
+			},
+			{Config: connectionConfig(f, "pg", `
+  user     = "app"
+  password = "secret"
+`), PlanOnly: true},
+			{
+				Config: connectionConfig(f, "pg", iamAuthBody),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(addr, "password_set", "false"),
+					func(*terraform.State) error {
+						if u := f.lastUpdate; u.Password != nil || u.GetIamAuth().GetProvider() != "aws" {
+							return fmt.Errorf("switching to IAM must send iam_auth and no password: %+v", u)
+						}
+						return nil
+					},
+				),
+			},
+			{
+				Config: connectionConfig(f, "pg", `  user = "app"`),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckNoResourceAttr(addr, "iam_auth"),
+					func(*terraform.State) error {
+						if u := f.lastUpdate; u.IamAuth == nil || u.GetIamAuth().GetProvider() != "" {
+							return fmt.Errorf("removing iam_auth must send an empty one, got %+v", u.IamAuth)
+						}
+						return nil
+					},
+				),
+			},
+			{Config: connectionConfig(f, "pg", `  user = "app"`), PlanOnly: true},
+		},
+	})
+}
+
+func TestConnectionResource_IAMAuthReplacesCredentialReference(t *testing.T) {
+	f := startFakeServer(t)
+	const addr = "relay_connection.this"
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories(relay.Dial),
+		Steps: []resource.TestStep{
+			{
+				Config: connectionConfig(f, "pg", `
+  credential_ref    = "secret/data/orders#password"
+  credential_source = "vault"
+`),
+				Check: resource.TestCheckResourceAttr(addr, "credential_ref", "secret/data/orders#password"),
+			},
+			{
+				Config: connectionConfig(f, "pg", `  iam_auth = { provider = "aws" }`),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(addr, "credential_ref", ""),
+					resource.TestCheckResourceAttr(addr, "credential_source", ""),
+					resource.TestCheckResourceAttr(addr, "iam_auth.provider", "aws"),
+				),
+			},
+			{Config: connectionConfig(f, "pg", `  iam_auth = { provider = "aws" }`), PlanOnly: true},
+			{
+				Config: connectionConfig(f, "pg", `  credential_ref = "secret/data/orders#password"`),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckNoResourceAttr(addr, "iam_auth"),
+					resource.TestCheckResourceAttr(addr, "credential_ref", "secret/data/orders#password"),
+				),
+			},
+		},
+	})
+}
+
+func TestConnectionResource_IAMAuthConfigValidation(t *testing.T) {
+	f := startFakeServer(t)
+	iam := `  iam_auth = { provider = "aws" }`
+	cases := map[string]struct{ body, err string }{
+		"password":          {iam + "\n  password = \"x\"", `(?s)iam_auth.*password`},
+		"credential_ref":    {iam + "\n  credential_ref = \"x\"", `(?s)iam_auth.*credential_ref`},
+		"credential_source": {iam + "\n  credential_source = \"x\"", `(?s)iam_auth.*credential_source`},
+		"provider":          {`  iam_auth = { provider = "gcp" }`, `value must be one of`},
+		"missing provider":  {`  iam_auth = {}`, `"provider" is\s+required`},
+		"empty region":      {`  iam_auth = { provider = "aws", region = "" }`, `(?s)region.*at\s+least 1`},
+		"empty role_arn":    {`  iam_auth = { provider = "aws", role_arn = "" }`, `(?s)role_arn.*at\s+least 1`},
+	}
+	steps := []resource.TestStep{}
+	for _, c := range cases {
+		steps = append(steps, resource.TestStep{Config: connectionConfig(f, "pg", c.body), PlanOnly: true, ExpectError: regexp.MustCompile(c.err)})
+	}
+	resource.UnitTest(t, resource.TestCase{ProtoV6ProviderFactories: factories(relay.Dial), Steps: steps})
+}
+
+func TestConnectionResource_IAMAuthServerRefusals(t *testing.T) {
+	f := startFakeServer(t)
+	valkey := func(body string) string {
+		return strings.Replace(connectionConfig(f, "pg", body), `engine       = "postgres"`, `engine       = "valkey"`, 1)
+	}
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories(relay.Dial),
+		Steps: []resource.TestStep{
+			{
+				Config:      valkey(`  iam_auth = { provider = "aws" }`),
+				ExpectError: regexp.MustCompile(`(?s)Cannot create connection.*not available for engine\s+"valkey"`),
+			},
+			{
+				Config:      databaseUserConnectionConfig(f, "acct", `  iam_auth = { provider = "aws" }`),
+				ExpectError: regexp.MustCompile(`(?s)Cannot create connection.*managed\s+database`),
+			},
+			{
+				Config:      connectionConfig(f, "pg", `  iam_auth = { provider = "aws", role_arn = "arn:aws:s3:::bucket" }`),
+				ExpectError: regexp.MustCompile(`(?s)Cannot create connection.*not an IAM\s+role ARN`),
+			},
+			{Config: connectionConfig(f, "pg", `  iam_auth = { provider = "aws" }`)},
+			{
+				Config:      connectionConfig(f, "pg", `  iam_auth = { provider = "aws", region = "US EAST" }`),
+				ExpectError: regexp.MustCompile(`(?s)Cannot update connection.*region\s+"US EAST" is\s+invalid`),
+			},
+		},
+	})
+}
+
+func TestConnectionResource_IAMAuthReadsBackWhatTheAPIHolds(t *testing.T) {
+	f := startFakeServer(t)
+	const addr = "relay_connection.this"
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories(relay.Dial),
+		Steps: []resource.TestStep{
+			{Config: connectionConfig(f, "pg", `  user = "app"`)},
+			{
+				PreConfig: func() {
+					f.mu.Lock()
+					defer f.mu.Unlock()
+					f.connections[connWorkspace+"/pg"].IamAuth = &serverv1.IAMAuth{Provider: "aws", Region: "eu-west-1"}
+				},
+				Config:             connectionConfig(f, "pg", `  user = "app"`),
+				PlanOnly:           true,
+				ExpectNonEmptyPlan: true,
+			},
+			{
+				Config: connectionConfig(f, "pg", `  user = "app"`),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckNoResourceAttr(addr, "iam_auth"),
+					func(*terraform.State) error {
+						if u := f.lastUpdate; u.IamAuth == nil || u.GetIamAuth().GetProvider() != "" {
+							return fmt.Errorf("drift must be cleared with an empty iam_auth, got %+v", u.IamAuth)
+						}
+						return nil
+					},
+				),
+			},
+		},
+	})
 }
