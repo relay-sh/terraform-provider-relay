@@ -107,7 +107,7 @@ Required:
 Optional:
 
 - `region` (String) AWS region the upstream runs in, for example `us-east-1`.
-- `role_arn` (String) ARN of the IAM role to log in with.
+- `role_arn` (String) ARN of an IAM role in the database's account that the agent assumes from its own role. Its trust policy must name the agent role.
 
 
 <a id="nestedatt--redact_rules"></a>

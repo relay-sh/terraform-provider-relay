@@ -120,7 +120,7 @@ func (r *connectionResource) Schema(_ context.Context, _ resource.SchemaRequest,
 				Attributes: map[string]schema.Attribute{
 					"provider": schema.StringAttribute{Required: true, Validators: []validator.String{stringvalidator.OneOf("aws")}, MarkdownDescription: "Cloud provider of the identity. Only `aws` is supported."},
 					"region":   schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthAtLeast(1)}, MarkdownDescription: "AWS region the upstream runs in, for example `us-east-1`."},
-					"role_arn": schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthAtLeast(1)}, MarkdownDescription: "ARN of the IAM role to log in with."},
+					"role_arn": schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthAtLeast(1)}, MarkdownDescription: "ARN of an IAM role in the database's account that the agent assumes from its own role. Its trust policy must name the agent role."},
 				},
 			},
 			"database":            emptyString("Default database name. For a connection created for a database user, the logical database it is pinned to."),
